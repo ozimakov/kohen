@@ -43,8 +43,8 @@ Each reference names a backend object and a **surface** — how the resolved
 Kohen merges only its own **keyed** list entries (a volume, a volume mount, a
 discrete `env` entry — never `envFrom`) into the target container via
 Server-Side Apply, exactly like the config volume, so it coexists with GitOps
-appliers (see the [GitOps coexistence](./getting-started-and-gitops.md#gitops-coexistence)
-rules — the same ignore rules apply to the secret volume/mount and env entries).
+appliers that use it too (see
+[GitOps coexistence](./getting-started-and-gitops.md#gitops-coexistence)).
 
 ## 2. Declaring secret references
 

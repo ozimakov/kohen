@@ -24,7 +24,7 @@ import (
 
 // TestU3GitOpsLive runs Kohen next to a real GitOps controller that continuously
 // enforces the same Deployment (A10). KOHEN_GITOPS names the one installed:
-// argocd or flux. The configuration is the one in the getting-started guide.
+// argocd or flux. The configuration is the one in the getting-started guide: no ignore rules.
 func TestU3GitOpsLive(t *testing.T) {
 	tool := os.Getenv("KOHEN_GITOPS")
 	if tool == "" {

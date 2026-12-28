@@ -26,7 +26,7 @@ Config repo                     Deploy / GitOps
 | Scenario | Use Kohen? | Notes |
 | --- | --- | --- |
 | Dedicated config repo drives a workload's `ConfigMap` + secret wiring + rollouts | **Yes** | Core use case |
-| GitOps deploys the app; config lives in a **separate** config repo | **Yes** | Apply [GitOps ignore rules](#gitops-coexistence) |
+| GitOps deploys the app; config lives in a **separate** config repo | **Yes** | Your GitOps tool must use [Server-Side Apply](#gitops-coexistence) |
 | GitOps already renders the app **and** its `ConfigMap` from the same repo | No | A second reconciler adds no value |
 | Config exceeds `ConfigMap` size (~1 MiB) or is a large file tree | No | Prefer a `git-sync`-to-volume pattern |
 | You only need secrets from an external store | No | Use External Secrets Operator directly |
@@ -66,7 +66,7 @@ your config, wires it into the workload, and gives you version-matched rollouts.
 ```bash
 # From a published release:
 helm install kohen oci://ghcr.io/ozimakov/kohen/charts/kohen \
-  --version 1.0.0 \
+  --version 1.1.0 \
   --namespace kohen-system --create-namespace \
   --wait
 
@@ -281,15 +281,15 @@ first action to take:
 | `WorkloadNotFound` | `WorkloadWired=False` | Create the target workload or fix `workloadRef`. |
 | `ContainerNotFound` | `WorkloadWired=False` | Fix `wiring.container`; the workload has no container with that name. |
 | `UnsupportedStrategy` | `WorkloadWired=False` | Use a rolling strategy, or `rollout: none`. |
-| `ApplyConflict` | `WorkloadWired=False` | Apply the [GitOps ignore rules](#gitops-coexistence). |
+| `ApplyConflict` | `WorkloadWired=False` | Another manager declares a field Kohen owns; see [GitOps coexistence](#gitops-coexistence). |
 | `SingletonViolation` | `WorkloadWired=False` | Only one `ConfigSync` may target a workload; remove the duplicate. |
 | `MaxDegradedExceeded` | `SecretsReady=False` | Degraded past `maxDegradedDuration`; investigate the underlying `SecretsReady` failure. |
 
 ### GitOps coexistence
 
 Kohen merges only its owned fields (the `kohen-config` volume/mount and the
-`kohen.dev/config-sha` annotation) via Server-Side Apply. Coexistence with Argo
-CD / Flux is guaranteed when the other controller uses SSA **and** applies the
-documented ignore rules; client-side / whole-object appliers will strip Kohen's
-fields. Copy-paste Argo CD `ignoreDifferences` and Flux `Merge` SSA snippets are
-in the [runbook](./docs/getting-started-and-gitops.md#gitops-coexistence).
+`kohen.dev/config-sha` annotation) via Server-Side Apply. It runs next to Argo CD
+with `ServerSideApply=true` and to Flux without ignore rules, which CI verifies
+against both. Client-side and whole-object appliers can strip Kohen's fields and
+are not supported. Snippets are in the
+[runbook](./docs/getting-started-and-gitops.md#gitops-coexistence).

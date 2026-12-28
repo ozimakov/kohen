@@ -158,7 +158,7 @@ The canonical user-facing copy of this table lives in the
 | Scenario | Use Kohen? | Use instead / notes |
 | --- | --- | --- |
 | Dedicated config repo should drive a workload's `ConfigMap` + secrets + rollouts | **Yes** | Kohen's core case |
-| GitOps deploys the app; config lives in a **separate** config repo | **Yes** | Apply the GitOps ignore rules first (§6.2) |
+| GitOps deploys the app; config lives in a **separate** config repo | **Yes** | The GitOps tool must use Server-Side Apply (§6.2) |
 | GitOps already renders the app **and** its `ConfigMap` from the same repo | No | Keep your GitOps pipeline; a second reconciler adds no value |
 | Config exceeds `ConfigMap` limits (~1 MiB, big file trees) | No | `git-sync`-to-volume pattern; Kohen volume mode is deferred (§19) |
 | You only need secrets from an external store | No | Use External Secrets Operator directly |
@@ -384,15 +384,12 @@ engineered to coexist with GitOps:
 - **R-WIRE.4 (conflict behavior).** Kohen never force-takes fields owned by
   another manager. On SSA conflict it re-reads and re-applies only its own
   fields. Kohen MUST NOT modify any pod-spec field it does not own.
-- **R-WIRE.5 (GitOps compatibility matrix — normative docs).** Coexistence is
-  guaranteed only when the other manager (a) uses SSA (Argo CD
-  `ServerSideApply=true`, Flux SSA) **and** (b) applies the documented ignore
-  rules (Argo CD `ignoreDifferences`, Flux drift exclusions) for
-  `kohen.dev/config-sha` and Kohen-labeled volumes/mounts/env. Client-side /
-  whole-object appliers **will strip Kohen's fields**; this MUST be documented
-  as unsupported-without-ignores, and the docs MUST ship copy-paste snippets
-  for Argo CD and Flux. Users MUST apply these **before** creating the
-  `ConfigSync`.
+- **R-WIRE.5 (GitOps compatibility — normative docs).** Coexistence requires that
+  the other manager uses SSA (Argo CD `ServerSideApply=true`, Flux by default) and
+  does not declare the fields Kohen owns: `kohen.dev/config-sha` and Kohen's
+  volumes, mounts and env entries. No ignore rules are needed (A10). Client-side
+  and whole-object appliers can strip Kohen's fields and are unsupported. The docs
+  MUST say so and ship snippets for Argo CD and Flux.
 - **R-WIRE.6 (unwire on delete).** On `ConfigSync` deletion (finalizer), Kohen
   MUST remove exactly its owned fields (SSA apply of an empty owned set) and
   its version annotation, leaving the rest of the workload untouched.
@@ -674,7 +671,7 @@ the v1 fail-closed contract (R8.9).
 | Workload or container not found / wrong kind / `OnDelete` | Object sync continues; `WorkloadWired=False` with reason (`WorkloadNotFound` / `ContainerNotFound` / `UnsupportedStrategy`); no stamp. |
 | Second `ConfigSync` targets same workload | Rejected / `Degraded` (R-SINGLETON). |
 | Rollout stuck (crashloop on new config) | Built-in controller + `progressDeadlineSeconds`; surface status; never force-delete; rollback = pin prior ref. |
-| SSA conflict with another manager | Re-apply own fields only (R-WIRE.4); documented ignore rules (R-WIRE.5) prevent flapping. |
+| SSA conflict with another manager | Re-apply own fields only (R-WIRE.4); with SSA on both sides there is no flapping (R-WIRE.5). |
 | Operator down | Objects and stamps persist; no new versions; graceful recovery. |
 
 - **R10.1** Retries use bounded exponential backoff: 1s, doubling up to 5 min per
@@ -928,10 +925,8 @@ v1 ships no CLI (N7). Documented `kubectl` recipes cover:
   in both install scopes; RBAC conformance tests pass (fails without exact
   perms, succeeds with them).
 - **A10** GitOps coexistence: with an SSA-based GitOps controller (Argo CD or
-  Flux) managing the same workload and the documented ignore rules applied,
-  there is **no flapping** and both controllers converge. **v1.0 CI** exercises
-  this with a simulated second SSA field manager that is mechanically equivalent;
-  a live Argo CD/Flux job is post-1.0.
+  Flux) managing the same workload, there is **no flapping** and both controllers
+  converge. CI runs this against live Argo CD and Flux.
 - **A11** Abuse cases fail closed: disallowed `source.url` (allow-list),
   unlabeled `authSecretRef`, cross-namespace reference, second `ConfigSync` on
   the same workload, applied-manifest kind/store outside the allow-list.
@@ -971,8 +966,8 @@ v1 ships no CLI (N7). Documented `kubectl` recipes cover:
 2. ~~**Sealed Secrets v1.1 shape**~~ — **Resolved (v1.1):** same apply-if-present
    engine, no extra policy: the ciphertext's own scope (namespace and name by
    default) limits where it can be unsealed.
-3. **GitOps snippet shipping:** docs-only vs generated `ignoreDifferences`
-   fragments in the Helm chart.
+3. ~~**GitOps snippet shipping**~~ — **Resolved (v1.1):** docs only; no ignore
+   rules are needed (R-WIRE.5).
 
 ---
 
@@ -985,7 +980,7 @@ Reloader interop mode · progressive rollout strategies ·
 in-repo `kohen.yaml` control surface · strict multi-tenant authorization
 (policy CR / admission webhook) · sidecar/env-var mode · direct-file-volume
 mode · sync history CR (`ConfigRelease`) · **watch-driven secret rotation**
-(metadata informers) · **live Argo CD/Flux A10 e2e** · **R-AUTH.2**
+(metadata informers) · **R-AUTH.2**
 referable-secret policy · nested
 mount overlap rejection beyond exact path equality · API promote to
 `v1beta1`/`v1`.

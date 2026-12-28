@@ -154,7 +154,7 @@ Key status fields:
   `RolloutComplete`, and the overall `Ready`.
 
 Kohen injects a volume named **`kohen-config`** and a matching `volumeMount` into
-the target container. These field names matter for the GitOps ignore rules below.
+the target container. Do not declare them in your own manifests (see [GitOps coexistence](#gitops-coexistence)).
 
 ## 5. Change config → rollout
 
@@ -254,23 +254,22 @@ Server-Side Apply with the dedicated field manager `kohen` (plus `kohen-stamp`
 for the version annotation). It never force-takes fields owned by another
 manager (`SPEC.md` §6.2, R-WIRE.1–R-WIRE.5).
 
-**Coexistence is guaranteed only when the other manager (a) uses Server-Side
-Apply and (b) applies the ignore rules below** for the fields Kohen owns.
-Client-side / whole-object appliers overwrite the whole pod template and **will
-strip Kohen's volume, mount, and stamp** — that configuration is unsupported
-without these ignore rules (`SPEC.md` R-WIRE.5).
-
-Fields Kohen owns on the target workload (what the other controller must ignore):
+Coexistence needs one thing from the other manager: **Server-Side Apply**.
+Server-Side Apply leaves fields alone that the manifest in git does not contain,
+so do not declare these there:
 
 - pod-template volume `spec.template.spec.volumes` entry named **`kohen-config`**;
 - the target container's `volumeMounts` entry named **`kohen-config`**;
-- the pod-template annotation **`kohen.dev/config-sha`**.
+- the pod-template annotation **`kohen.dev/config-sha`**;
+- with `secretRefs`: the env entries, volumes and mounts Kohen adds for them.
 
-### Argo CD (Server-Side Apply + `ignoreDifferences`)
+Client-side or whole-object appliers can strip these fields and are not supported
+(`SPEC.md` R-WIRE.5).
 
-Enable SSA and ignore Kohen's fields so Argo CD does not flap or revert them.
+### Argo CD
 
-Application-level `syncPolicy` / `ignoreDifferences`:
+Enable Server-Side Apply. Automated sync with `selfHeal` works; no
+`ignoreDifferences` are needed:
 
 ```yaml
 apiVersion: argoproj.io/v1alpha1
@@ -278,65 +277,24 @@ kind: Application
 metadata:
   name: checkout
 spec:
+  # ...
   syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
     syncOptions:
       - ServerSideApply=true
-  ignoreDifferences:
-    - group: apps
-      kind: Deployment
-      name: checkout
-      namespace: checkout
-      jsonPointers:
-        - /spec/template/metadata/annotations/kohen.dev~1config-sha
-      jqPathExpressions:
-        - .spec.template.spec.volumes[] | select(.name == "kohen-config")
-        - .spec.template.spec.containers[].volumeMounts[] | select(.name == "kohen-config")
 ```
 
-> `~1` is the JSON-Pointer escape for `/` in the annotation key
-> `kohen.dev/config-sha`.
+### Flux
 
-### Flux (Kustomize controller, SSA + drift exclusion)
+Flux always uses Server-Side Apply, so a `Kustomization` needs no extra settings.
 
-Flux applies server-side by default with the `Override` policy, which reverts
-fields it does not own. Set the `Merge` apply policy on the managed `Deployment`
-so Flux preserves the non-overlapping fields Kohen owns (the annotation values
-are case-sensitive PascalCase: `Override` \| `Merge` \| `IfNotPresent` \|
-`Ignore`):
-
-```yaml
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  name: checkout
-  namespace: flux-system
-spec:
-  # ...
-  patches:
-    - target:
-        kind: Deployment
-        name: checkout
-      patch: |
-        - op: add
-          path: /metadata/annotations/kustomize.toolkit.fluxcd.io~1ssa
-          value: Merge
-```
-
-Equivalently, annotate the `Deployment` manifest in git directly:
-
-```yaml
-metadata:
-  annotations:
-    kustomize.toolkit.fluxcd.io/ssa: Merge
-```
-
-Because Kohen's volume/mount are keyed map-list members (by `name`/`mountPath`)
-and its stamp is a discrete annotation, `Merge` preserves them without overlap;
-these are exactly the non-atomic fields the policy can retain.
-
-With SSA + the ignore rules applied, the GitOps controller and Kohen converge on
-the same `Deployment` without flapping: the GitOps controller owns the app spec,
-Kohen owns its config volume/mount/stamp (`SPEC.md` A10).
+CI runs both setups, at Argo CD 3.6 and Flux 2.10, against the same `Deployment`
+as Kohen, and checks that all sides converge and nothing flaps through config and
+image changes (`SPEC.md` A10, `TestU3GitOpsLive` in
+[`test/e2e/gitops_test.go`](../test/e2e/gitops_test.go)). Ignore rules from earlier
+versions of this guide do no harm and can stay.
 
 ---
 
@@ -358,7 +316,7 @@ and check events with `kubectl -n <ns> describe configsync <name>`.
 | `WorkloadNotFound` | `WorkloadWired=False` | The `workloadRef` target does not exist in the namespace. Create it or fix the ref. |
 | `ContainerNotFound` | `WorkloadWired=False` | Fix `wiring.container`; the workload has no container with that name. |
 | `UnsupportedStrategy` | `WorkloadWired=False` | `rollout: auto` requires a rolling strategy; `OnDelete` StatefulSet or DaemonSet / `Recreate` Deployment is unsupported for auto rollout. Switch strategy or use `rollout: none`. |
-| `ApplyConflict` | `WorkloadWired=False` | Another manager owns a field Kohen needs. Apply the [GitOps ignore rules](#gitops-coexistence). |
+| `ApplyConflict` | `WorkloadWired=False` | Another manager owns a field Kohen needs. Remove it from that manifest; see [GitOps coexistence](#gitops-coexistence). |
 | `SingletonViolation` | `WorkloadWired=False` | More than one `ConfigSync` targets the same workload; only one may. Delete the duplicate. |
 | `MaxDegradedExceeded` | `Ready=False` | Degraded longer than `operatorConfig.maxDegradedDuration`. Investigate the underlying `Fetched`/`Rendered` failure. |
 

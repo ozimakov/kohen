@@ -16,7 +16,7 @@ Watches `ConfigSync` resources in **all** namespaces.
 ```bash
 # From a release (recommended):
 helm install kohen oci://ghcr.io/ozimakov/kohen/charts/kohen \
-  --version 1.0.0 \
+  --version 1.1.0 \
   --namespace kohen-system --create-namespace \
   --wait
 
