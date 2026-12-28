@@ -65,7 +65,8 @@ NOTES="${OUT}/release-notes.md"
       $0 ~ "^## \\[" ver "\\]" { grab=1; next }
       grab && /^## \[/ { exit }
       grab { print }
-    ' "${ROOT}/CHANGELOG.md" | sed '/./,$!d' > "${STAGE}/excerpt"
+    ' "${ROOT}/CHANGELOG.md" | sed '/./,$!d' \
+      | sed "s#](\./#](https://github.com/ozimakov/kohen/blob/v${VERSION}/#g" > "${STAGE}/excerpt"
     if [[ -s "${STAGE}/excerpt" ]]; then
       cat "${STAGE}/excerpt"
     else

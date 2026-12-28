@@ -4,14 +4,16 @@
 
 | Version | Supported |
 | --- | --- |
-| 1.0.x | Yes |
-| < 1.0 | No |
+| Latest 1.x minor release | Yes |
+| Older releases and release candidates | No |
 
 ## Reporting a vulnerability
 
 Please **do not** report security vulnerabilities through public GitHub issues.
 
-Email the maintainers with:
+Use [**Report a vulnerability**](https://github.com/ozimakov/kohen/security/advisories/new)
+(private to the maintainers). If the form is not available, open an issue that asks
+for a private contact and says nothing about the vulnerability. Include:
 
 - A description of the issue
 - Steps to reproduce
