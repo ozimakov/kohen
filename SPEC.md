@@ -866,12 +866,11 @@ troubleshooting table: *symptom → condition/reason → action*.
   troubleshooting (condition/reason catalog §11.4), kubectl operations
   (§15), security hardening + threat model (§3.3, TM8), and a prominent
   README intro covering what Kohen is and when to use it (§2.4). The
-  **README MUST carry two usage sections**: a
-  **Getting Started** with a *minimal* configuration (fewest fields, maximum
-  value out of the box, per §1.2 + defaults §11.2) and an **Advanced
-  configuration reference** documenting *every* shipped `ConfigSync`/operator
-  field, credential key, annotation, and status/condition. Changes that add or
-  alter a user-visible field MUST update both sections in the same change.
+  README MUST show a *minimal* configuration (fewest fields, per §1.2 +
+  defaults §11.2) and a demo that needs only a cluster, which CI runs
+  (`docs/quickstart.md`). `docs/reference.md` MUST document *every* shipped
+  `ConfigSync`/operator field, credential key, annotation, and
+  status/condition; changes to one MUST update it in the same change.
 - **NFR8 Licensing:** Apache-2.0, contribution guide, code of conduct.
 - **NFR9 Testing:** unit + integration (envtest, git fixture) + e2e (`kind`);
   leak tests on every PR touching reconcile/logging; abuse-case tests for

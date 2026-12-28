@@ -1,0 +1,15 @@
+name: Idea
+description: Something Kohen should do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: How your config repository and deployments are set up helps more than a proposed solution.
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: How do you do it today?

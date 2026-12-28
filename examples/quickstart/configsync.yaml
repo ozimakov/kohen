@@ -1,0 +1,16 @@
+# The config: a directory in a git repository.
+apiVersion: kohen.dev/v1alpha1
+kind: ConfigSync
+metadata:
+  name: web
+  namespace: kohen-demo
+spec:
+  source:
+    url: https://github.com/ozimakov/kohen.git
+    ref: main
+  path: examples/quickstart/config/v1
+  workloadRef:
+    kind: Deployment
+    name: web
+  wiring:
+    mountPath: /usr/share/nginx/html

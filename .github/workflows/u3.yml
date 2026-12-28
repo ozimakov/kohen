@@ -206,6 +206,9 @@ jobs:
           kubectl create namespace argocd
           kubectl apply -n argocd --server-side \
             -f "https://raw.githubusercontent.com/argoproj/argo-cd/${ARGOCD_VERSION}/manifests/core-install.yaml"
+          # Argo CD's own network policies are not under test, and kind has dropped
+          # the controller's connections to Redis with them.
+          kubectl -n argocd delete networkpolicy --all
           # Not "kubectl wait": it fails on a CRD that has no status yet.
           timeout 60 bash -c 'until kubectl get appprojects.argoproj.io -A; do sleep 1; done'
           # The default project is normally created by the API server, which the
@@ -219,6 +222,7 @@ jobs:
             destinations: [{namespace: '*', server: '*'}]
             clusterResourceWhitelist: [{group: '*', kind: '*'}]
           EOF
+          kubectl -n argocd rollout status deploy/argocd-redis --timeout=5m
           kubectl -n argocd rollout status deploy/argocd-repo-server --timeout=5m
           kubectl -n argocd rollout status statefulset/argocd-application-controller --timeout=5m
 
@@ -255,6 +259,42 @@ jobs:
           done
           kubectl -n argocd logs statefulset/argocd-application-controller --tail=100 || true
           kubectl -n flux-system logs deploy/kustomize-controller --tail=100 || true
+          kubectl -n kohen-system logs deploy/kohen --tail=100 || true
+
+  quickstart:
+    name: Quickstart
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: helm/kind-action@v1.15.2
+        with:
+          cluster_name: kohen-quickstart
+          version: v0.33.0
+          node_image: kindest/node:v1.37.0
+      - uses: azure/setup-helm@v5
+        with:
+          version: v3.22.2
+      - name: Build & load images
+        run: |
+          chmod +x scripts/ci-docker-retry.sh
+          scripts/ci-docker-retry.sh docker build -t "$IMG" -f Dockerfile .
+          kind load docker-image "$IMG" --name kohen-quickstart
+      - name: Install Kohen
+        run: |
+          helm install kohen deploy/helm/kohen \
+            --namespace kohen-system --create-namespace \
+            --set image.repository=kohen --set image.tag=e2e --set image.pullPolicy=Never \
+            --wait --timeout 4m
+      - name: Run the quickstart
+        env:
+          QUICKSTART_URL: ${{ github.event.pull_request.head.repo.clone_url || format('https://github.com/{0}.git', github.repository) }}
+          QUICKSTART_REF: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: scripts/quickstart-test.sh
+      - name: Diagnostics
+        if: failure()
+        run: |
+          kubectl -n kohen-demo get configsync,deploy,pods -o yaml || true
           kubectl -n kohen-system logs deploy/kohen --tail=100 || true
 
   uninstall:

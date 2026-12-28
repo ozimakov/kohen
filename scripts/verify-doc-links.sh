@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Check internal markdown links in docs/ and README.md resolve to files.
+# Check internal markdown links in docs/ and the root resolve to files.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -21,7 +21,7 @@ check_file() {
   done < <(grep -oE '\]\([^)]+\)' "$file" | sed 's/](\(.*\))/\1/' || true)
 }
 
-for f in "$ROOT"/README.md "$ROOT"/docs/*.md "$ROOT"/docs/adr/*.md; do
+for f in "$ROOT"/*.md "$ROOT"/docs/*.md "$ROOT"/docs/adr/*.md; do
   [[ -f "$f" ]] || continue
   check_file "$f"
 done
