@@ -55,7 +55,19 @@ operatorConfig:
     - ssh://git@git.acme.corp/
 ```
 
-Syncs to other URLs fail closed with `Fetched=False/SourceNotAllowed`.
+Syncs to other URLs fail closed with `Fetched=False/SourceNotAllowed`. HTTP
+redirects are held to the same list.
+
+| Entry | Allows |
+| --- | --- |
+| `github.com` | That host and its subdomains, over HTTPS or SSH, any port |
+| `https://github.com/acme` | `https://github.com/acme/…` only: exact host, whole path segments (`/acme-evil` does not match) |
+| `github.com/acme` | The same path over HTTPS or SSH |
+| `git@github.com:acme` or `ssh://git@github.com/acme` | SSH as user `git` |
+
+Without a port, a URL prefix matches the scheme's default port. Wildcards are not
+supported. A malformed entry or an unknown key in the operator config stops the
+operator from starting, so a typo cannot disable the restriction.
 
 ### Secret store allow-list
 
@@ -78,12 +90,14 @@ Regardless of allow-lists, Kohen blocks:
 
 - Non-HTTPS/SSH schemes
 - Loopback, link-local (including `169.254.169.254`), unspecified, multicast
-- HTTP redirects to those blocked schemes/IPs (re-screened every hop)
+- Cloud metadata endpoints outside the link-local range (AWS and Google Cloud
+  over IPv6, Alibaba Cloud)
+- HTTP redirects to any of these (re-screened every hop)
 
-**v1.0 note:** redirect hops are **not** re-checked against the optional
-`sourceAllowList` (R-AUTH.3) — only scheme/blocked-IP guards apply on redirect.
-Prefer pinning sources that do not redirect across hosts, or leave the
-allow-list empty until post-1.0 hardens this.
+The address is checked when the connection is made, not only when the name is
+looked up, so a DNS answer that changes in between does not get through. If the
+operator reaches git through a proxy (`HTTPS_PROXY`, or `ALL_PROXY` for SSH), the
+proxy makes the connection and must enforce its own egress policy.
 
 Git credentials must reference Secrets labeled `kohen.dev/git-credential=true`
 (R-AUTH.6). Unlabeled Secrets are rejected at reconcile time.

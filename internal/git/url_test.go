@@ -3,6 +3,7 @@ package git
 import (
 	"context"
 	"net"
+	"strings"
 	"testing"
 )
 
@@ -59,6 +60,8 @@ func TestGuardHostIPLiteral(t *testing.T) {
 		"https://169.254.169.254/x.git", // cloud metadata (link-local)
 		"https://[::1]/x.git",           // ipv6 loopback
 		"https://0.0.0.0/x.git",         // unspecified
+		"https://[::ffff:169.254.169.254]/x.git",
+		"https://[fd00:ec2::254]/x.git", // cloud metadata (unique local)
 	}
 	for _, u := range blocked {
 		p, err := parseURL(u, false)
@@ -110,29 +113,105 @@ func TestGuardHostDNS(t *testing.T) {
 }
 
 func TestCheckAllowList(t *testing.T) {
-	c := NewClient(Options{AllowList: []string{"github.com", "https://gitlab.example.com/team/"}})
-	allowed := []string{
-		"https://github.com/acme/repo.git",
-		"https://api.github.com/acme/repo.git", // subdomain
-		"https://gitlab.example.com/team/repo.git",
+	tests := []struct {
+		entry         string
+		allow, reject []string
+	}{
+		{
+			entry: "github.com",
+			allow: []string{
+				"https://github.com/acme/repo.git", "https://api.github.com/acme/repo.git",
+				"https://GitHub.com./acme/repo.git", "git@github.com:acme/repo.git", "https://github.com:8443/x.git",
+			},
+			reject: []string{
+				"https://notgithub.com/x.git", "https://github.com.evil.example/x.git",
+				"https://github.com@evil.example/x.git", "github.com:x@evil.example:acme/repo.git",
+			},
+		},
+		{
+			entry: "https://github.com",
+			allow: []string{"https://github.com/acme/repo.git", "https://github.com:443/x.git"},
+			reject: []string{
+				"https://github.com.evil.example/x.git", "https://github.com@evil.example/x.git",
+				"https://api.github.com/x.git", "ssh://git@github.com/x.git", "https://github.com:8443/x.git",
+			},
+		},
+		{
+			entry: "https://git.example.com/team/",
+			allow: []string{"https://git.example.com/team/repo.git", "https://git.example.com/team/sub/repo"},
+			reject: []string{
+				"https://git.example.com/other/repo.git", "https://git.example.com/team-evil/repo.git",
+				"https://git.example.com/team/../other/repo.git", "https://git.example.com/team/%2e%2e/other/repo.git",
+				"https://git.example.com/team/%252e%252e/other/repo.git", `https://git.example.com/team/..\other/repo.git`,
+			},
+		},
+		{
+			entry:  "https://git.example.com:8443/team/repo",
+			allow:  []string{"https://git.example.com:8443/team/repo", "https://git.example.com:8443/team/repo.git"},
+			reject: []string{"https://git.example.com/team/repo", "https://git.example.com:8443/team/repo2"},
+		},
+		{
+			entry:  "github.com/acme",
+			allow:  []string{"https://github.com/acme/repo.git", "git@github.com:acme/repo.git", "ssh://git@github.com/acme/repo.git"},
+			reject: []string{"https://github.com/other/repo.git", "https://api.github.com/acme/repo.git"},
+		},
+		{
+			entry:  "git@github.com:acme/",
+			allow:  []string{"git@github.com:acme/repo.git", "ssh://git@github.com/acme/repo.git"},
+			reject: []string{"https://github.com/acme/repo.git", "root@github.com:acme/repo.git", "git@github.com:other/repo.git"},
+		},
+		{
+			entry:  "ssh://git@git.example.com:2222/",
+			allow:  []string{"ssh://git@git.example.com:2222/repo.git"},
+			reject: []string{"ssh://git@git.example.com/repo.git", "git@git.example.com:repo.git"},
+		},
+		{
+			entry:  "[2001:db8::1]:8443",
+			allow:  []string{"https://[2001:db8::1]:8443/x.git"},
+			reject: []string{"https://[2001:db8::1]/x.git", "https://[2001:db8::2]:8443/x.git"},
+		},
 	}
-	for _, u := range allowed {
-		p, _ := parseURL(u, false)
-		if err := c.validate(context.Background(), p); err != nil {
-			t.Fatalf("expected %q allowed, got %v", u, err)
+	for _, tc := range tests {
+		t.Run(tc.entry, func(t *testing.T) {
+			c := NewClient(Options{AllowList: []string{"unrelated.example", tc.entry}})
+			check := func(raw string) error {
+				p, err := parseURL(raw, false)
+				if err != nil {
+					return err
+				}
+				return c.validate(context.Background(), p)
+			}
+			for _, raw := range tc.allow {
+				if err := check(raw); err != nil {
+					t.Errorf("%q should be allowed: %v", raw, err)
+				}
+			}
+			for _, raw := range tc.reject {
+				if r, _ := ReasonOf(check(raw)); r != ReasonSourceNotAllowed {
+					t.Errorf("%q should be rejected with SourceNotAllowed, got %q", raw, r)
+				}
+			}
+		})
+	}
+}
+
+func TestInvalidAllowListFailsClosed(t *testing.T) {
+	for _, entry := range []string{"", "http://github.com", "*.github.com", "https://github.com/a/../b", "https://github.com:port/", "https:///x"} {
+		if err := ValidateAllowList([]string{entry}); err == nil {
+			t.Errorf("entry %q accepted", entry)
 		}
 	}
-	denied := []string{
-		"https://evil.com/x.git",
-		"https://notgithub.com/x.git",
-		"https://gitlab.example.com/other/repo.git", // wrong prefix path
+	p, _ := parseURL("https://github.com/x.git", false)
+	err := NewClient(Options{AllowList: []string{"github.com", "*.bad"}}).validate(context.Background(), p)
+	if r, _ := ReasonOf(err); r != ReasonSourceNotAllowed {
+		t.Errorf("reason = %q, want SourceNotAllowed", r)
 	}
-	for _, u := range denied {
-		p, _ := parseURL(u, false)
-		err := c.validate(context.Background(), p)
-		if r, _ := ReasonOf(err); r != ReasonSourceNotAllowed {
-			t.Fatalf("expected %q denied with SourceNotAllowed, got %v (err %v)", u, r, err)
-		}
+}
+
+func TestParseURLErrorHidesCredentials(t *testing.T) {
+	_, err := parseURL("https://user:hunter2@bad host/x.git", false)
+	if err == nil || strings.Contains(err.Error(), "hunter2") {
+		t.Errorf("err = %v, want an error without the password", err)
 	}
 }
 

@@ -85,7 +85,7 @@ jobs:
             --set operatorConfig.allowInsecureGitTLS=true \
             --set operatorConfig.maxDegradedDuration=45s \
             --set 'operatorConfig.secretStoreAllowList={fake-store}' \
-            --set 'operatorConfig.sourceAllowList={https://gitserver.}' \
+            --set 'operatorConfig.sourceAllowList={svc}' \
             --wait --timeout 4m
 
       - name: Install Kohen (plain manifests)
@@ -100,7 +100,7 @@ jobs:
             --set operatorConfig.allowInsecureGitTLS=true \
             --set operatorConfig.maxDegradedDuration=45s \
             --set 'operatorConfig.secretStoreAllowList={fake-store}' \
-            --set 'operatorConfig.sourceAllowList={https://gitserver.}' \
+            --set 'operatorConfig.sourceAllowList={svc}' \
             > /tmp/kohen.yaml
           kubectl apply -f /tmp/kohen.yaml
           kubectl -n kohen-system rollout status deploy/kohen --timeout=4m

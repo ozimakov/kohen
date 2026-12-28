@@ -27,8 +27,22 @@ adheres to [Semantic Versioning](https://semver.org/).
 - The one-`ConfigSync`-per-workload check no longer passes when it cannot list
   ConfigSyncs, and `ProgressDeadlineExceeded` is counted once per stuck rollout
 
+### Security
+
+- `sourceAllowList` URL prefixes match the exact host and whole path segments.
+  `https://github.com` used to allow `https://github.com.evil.example` and
+  `https://github.com@evil.example`. **Breaking:** partial prefixes such as
+  `https://git.` or `https://github.com/acme/team-` no longer match
+- HTTP redirects must satisfy `sourceAllowList`, and blocked addresses are
+  checked when connecting, which closes a DNS rebinding gap, for SSH too
+- The operator refuses to start on unknown config keys or malformed
+  `sourceAllowList` entries instead of ignoring them
+- Log redaction covers overlapping secrets completely
+
 ### Changed
 
+- SSH sources use the user from the URL (default `git`), and report a missing
+  `ssh-privatekey` as `AuthFailed`
 - Project site deploy: publish `site/` from **`main`** via GitHub Actions Pages
   (`actions/deploy-pages`); stop publishing an orphan `gh-pages` branch
 - Site and docs: position Kohen as a **Kubernetes-native** operator (native

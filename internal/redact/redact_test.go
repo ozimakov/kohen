@@ -73,3 +73,15 @@ func TestRedactingLoggerWithValues(t *testing.T) {
 		t.Fatalf("secret leaked through WithValues: %q", buf.String())
 	}
 }
+
+// TestRedactorOverlappingSecrets: a secret that is a prefix of another must not
+// leave the rest of the longer one readable, whatever order they came in.
+func TestRedactorOverlappingSecrets(t *testing.T) {
+	for range 20 { // map iteration order is random
+		r := redact.New()
+		r.Add("token", "token-with-tail", "token-with")
+		if got := r.String("x token-with-tail y"); got != "x "+redact.Placeholder+" y" {
+			t.Fatalf("got %q", got)
+		}
+	}
+}

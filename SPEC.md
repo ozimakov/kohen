@@ -226,7 +226,7 @@ operator), **external attacker** (network), **compromised operator pod**.
 | TM2 | A `ConfigSync` points at an attacker-controlled git repo; committed `ExternalSecret`s pull from permissive stores | **R-AUTH.3**: optional (recommended-on) operator-level **git source allow-list**; syncs to non-allowed URLs fail closed. **R-AUTH.4**: applied manifests are restricted to namespaced, allow-listed kinds (`ExternalSecret`; `SealedSecret` in v1.1) and, when configured, an allow-list of `secretStoreRef` names. Cluster-scoped secret CRs MUST never be applied from a namespaced path. |
 | TM3 | Cross-namespace reach (wire ns-A secrets into ns-B workloads) | **R-AUTH.5**: `workloadRef`, target `ConfigMap`, and all resolved `Secret`s MUST be in the `ConfigSync`'s namespace. No cross-namespace mode in v1 (CEL-enforced). |
 | TM4 | Git-credential theft via `authSecretRef` pointing at arbitrary Secrets | **R-AUTH.6**: `authSecretRef` MUST reference a `Secret` labeled `kohen.dev/git-credential: "true"` (reconcile-time fail-closed; CEL cannot cross-object lookup). |
-| TM5 | SSRF via `source.url` (metadata endpoints, internal hosts) | **R-AUTH.7**: scheme allow-list (`https`, `ssh`); link-local/metadata IP ranges blocked on every hop. **v1.0:** redirects are re-screened for scheme/blocked IPs; re-checking the hop against the optional **source allow-list** (R-AUTH.3) is post-1.0. |
+| TM5 | SSRF via `source.url` (metadata endpoints, internal hosts) | **R-AUTH.7**: scheme allow-list (`https`, `ssh`); loopback, link-local and metadata addresses blocked when connecting, so DNS rebinding does not bypass the check; every redirect hop is held to the same rules and to the **source allow-list** (R-AUTH.3). |
 | TM6 | Malicious repo tree (path traversal, symlink escape) | **R7.5**: rendered keys MUST be relative and normalized; `..`, absolute paths, and symlinks escaping `path` MUST be rejected. |
 | TM7 | Git write access ≈ config-delivery authority | Documented explicitly: whoever can merge to a bound path controls the delivered config. Branch protection/review is the control; commit-signature verification is deferred hardening (§19). |
 | TM8 | Compromised operator pod | Blast radius = operator SA: read referenced `Secret`s and patch bound workloads **in served namespaces only** (T7). Namespace-scoped installation MUST be supported to bound this; the blast radius MUST be documented in the hardening guide. |
@@ -972,7 +972,7 @@ in-repo `kohen.yaml` control surface · strict multi-tenant authorization
 (policy CR / admission webhook) · sidecar/env-var mode · direct-file-volume
 mode · sync history CR (`ConfigRelease`) · **watch-driven secret rotation**
 (metadata informers) · **live Argo CD/Flux A10 e2e** · **R-AUTH.2**
-referable-secret policy · redirect re-check against source allow-list · nested
+referable-secret policy · nested
 mount overlap rejection beyond exact path equality · API promote to
 `v1beta1`/`v1`.
 

@@ -8,7 +8,7 @@
 // installs Kohen with:
 //   - secretStoreAllowList: ["fake-store"]  (so the store guard rail is live);
 //   - a short maxDegradedDuration            (so MaxDegradedExceeded is reachable);
-//   - sourceAllowList: ["https://gitserver."] (so the disallowed-URL abuse case
+//   - sourceAllowList: ["svc"] (so the disallowed-URL abuse case
 //     fails closed while every in-cluster gitserver still resolves).
 //
 // The scenarios never rely on values leaking anywhere: the backing secret value
@@ -30,7 +30,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
-	"k8s.io/apimachinery/pkg/util/intstr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	kohenv1alpha1 "github.com/ozimakov/kohen/api/v1alpha1"
@@ -331,24 +330,6 @@ func assertWarningEvent(t *testing.T, c client.Client, ns, name, reason string) 
 		}
 		return fmt.Errorf("no Warning/%s event for %s", reason, name)
 	})
-}
-
-// aliasGitServerService creates a second Service (alias) selecting the same
-// gitserver pods, so a distinct in-cluster DNS name resolves to the same
-// backend (used by the disallowed-source-url abuse case).
-func aliasGitServerService(t *testing.T, c client.Client, ns, target, alias string) {
-	t.Helper()
-	svc := &corev1.Service{
-		ObjectMeta: metav1.ObjectMeta{Name: alias, Namespace: ns},
-		Spec: corev1.ServiceSpec{
-			Selector: map[string]string{"app": target},
-			Ports:    []corev1.ServicePort{{Port: 8443, TargetPort: intstr.FromInt(8443)}},
-		},
-	}
-	if err := c.Create(context.Background(), svc); err != nil && !apierrors.IsAlreadyExists(err) {
-		t.Fatalf("create alias service %s: %v", alias, err)
-	}
-	t.Cleanup(func() { _ = c.Delete(context.Background(), svc) })
 }
 
 // TestU2ESOJourney is scenario 1 (A4): a git-committed ExternalSecret is
@@ -726,16 +707,14 @@ func TestU2AbuseCases(t *testing.T) {
 		deployGitServer(t, c, ns, "gitserver", nil)
 		deployDeployment(t, c, ns, "app")
 		createCredentialSecret(t, c, ns, "git-creds", insecureTLSSecret())
-		// A second Service name aliases the same gitserver pod so the host
-		// resolves (RFC1918, passes the SSRF guard) but its URL is outside the
-		// operator sourceAllowList (["https://gitserver."]) ⇒ SourceNotAllowed.
-		aliasGitServerService(t, c, ns, "gitserver", "otherserver")
+		// Looks like the in-cluster server, but is outside the operator
+		// sourceAllowList (["svc"]) ⇒ SourceNotAllowed.
 
 		cs := &kohenv1alpha1.ConfigSync{
 			ObjectMeta: metav1.ObjectMeta{Name: "abuse-url-sync", Namespace: ns},
 			Spec: kohenv1alpha1.ConfigSyncSpec{
 				Source: kohenv1alpha1.GitSource{
-					URL:           gitURL(ns, "otherserver"),
+					URL:           "https://gitserver." + ns + ".svc.evil.example:8443/config/.git",
 					Ref:           "main",
 					AuthSecretRef: &kohenv1alpha1.LocalObjectReference{Name: "git-creds"},
 				},

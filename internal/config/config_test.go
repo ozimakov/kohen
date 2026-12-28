@@ -55,3 +55,14 @@ func TestLoadAppliesDefaultForZeroDuration(t *testing.T) {
 		t.Fatalf("expected default MaxDegradedDuration, got %v", c.MaxDegradedDuration.Duration)
 	}
 }
+
+// TestLoadRejectsUnknownKeys: a misspelled allow-list must not be ignored.
+func TestLoadRejectsUnknownKeys(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(path, []byte("sourceAllowlists: [github.com]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := config.Load(path); err == nil {
+		t.Fatal("unknown key accepted")
+	}
+}
