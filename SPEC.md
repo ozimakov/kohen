@@ -1,16 +1,15 @@
 # KOHEN — Specification
 
-> Status: **v1.0** · Owner: Kohen maintainers · Last updated: 2026-07-16
+> Status: **v1.0** · Owner: Kohen maintainers · Last updated: 2026-12-28
 >
 > This document is the single source of truth for **what** Kohen is, **why** it
 > exists, and **which requirements** any implementation must satisfy. It is
 > intentionally implementation-light: it describes behavior, contracts, and
 > constraints rather than prescribing internal code structure.
 >
-> **Product version vs API version.** The **product** release is SemVer `1.0.x`.
-> The served CRD API remains `kohen.dev/v1alpha1` in v1.0.x (no conversion
-> webhook). Treat the API as alpha-stability: fields may evolve with conversion
-> when a `v1beta1`/`v1` is introduced; see `docs/upgrade-uninstall.md`.
+> **Product version vs API version.** The **product** follows SemVer. The CRD
+> serves `kohen.dev/v1beta1`, and `v1alpha1` as an identical alias throughout 1.x
+> (no conversion webhook); see NFR10 and `docs/upgrade-uninstall.md`.
 >
 > **Standing scope decisions.**
 > - Kohen ships as a cluster **operator** only; a per-workload sidecar/env-var
@@ -61,7 +60,7 @@ Prerequisites: the Kohen operator is installed (Helm), and a `Deployment`
 named `checkout` exists in namespace `checkout`.
 
 ```yaml
-apiVersion: kohen.dev/v1alpha1
+apiVersion: kohen.dev/v1beta1
 kind: ConfigSync
 metadata:
   name: checkout-prod
@@ -340,6 +339,13 @@ Triggers: poll interval (`spec.sync.interval`, default 30s), watch events on the
 `ConfigSync`, owned objects, and the target workload, and the **force-sync
 annotation** (`kohen.dev/sync-now: <any>` on the `ConfigSync` triggers an
 immediate reconcile; the operator clears it).
+
+**R6.1 Push webhooks** (optional, off by default): the operator MAY listen for push
+webhooks. It MUST authenticate each with a shared secret (HMAC-SHA256 signature or
+GitLab token, compared in constant time), bound header and body size, connections and
+concurrency, and use the
+payload only to choose which existing `ConfigSync`s get the force-sync annotation. It
+never fetches a URL from a payload. Polling continues regardless.
 
 **v1.0 secret rotation detection** is **poll-bounded** (≤ `sync.interval`). The
 operator's Secret informer is intentionally label-restricted to git credentials
@@ -688,7 +694,7 @@ the v1 fail-closed contract (R8.9).
 ### 11.1 `ConfigSync` (namespaced) — full shape
 
 ```yaml
-apiVersion: kohen.dev/v1alpha1
+apiVersion: kohen.dev/v1beta1
 kind: ConfigSync
 metadata:
   name: checkout-prod
@@ -699,6 +705,7 @@ spec:
     ref: main                            # branch | tag | commit SHA (pin = rollback/UC6)
     authSecretRef: { name: kohen-git-creds }   # optional; Secret labeled kohen.dev/git-credential
   path: services/checkout/prod
+  basePaths: [common, services/checkout/common]   # optional; shared config (R11.6)
   workloadRef:
     kind: Deployment                     # Deployment | StatefulSet | DaemonSet (RollingUpdate only)
     name: checkout
@@ -773,6 +780,11 @@ chars. The CRD shortName is `cs` (category `kohen`).
 - **R11.5** With `spec.suspend: true` Kohen MUST NOT fetch, apply, prune, wire or
   stamp, and reports `Ready=Unknown/Suspended`. A suspended sync still holds its
   workload (R-SINGLETON) and still cleans up on deletion (R11.3).
+- **R11.6** `spec.basePaths` (max 8) are rendered together with `spec.path`, from the
+  same commit, as one tree. A file replaces the file or directory at the same relative
+  path in an earlier entry; `spec.path` is last. Files are never merged. A missing base
+  path fails the fetch (`PathNotFound`). The config version covers the combined tree,
+  so a commit restarts a workload only if it changes a file the workload gets.
 
 ### 11.4 Conditions contract
 
@@ -875,10 +887,11 @@ troubleshooting table: *symptom → condition/reason → action*.
 - **NFR9 Testing:** unit + integration (envtest, git fixture) + e2e (`kind`);
   leak tests on every PR touching reconcile/logging; abuse-case tests for
   R-AUTH.\*.
-- **NFR10 Versioning:** SemVer for the **product** (`1.0.x`); CRD API remains
-  `v1alpha1` in v1.0.x with a documented compatibility promise
-  (`docs/upgrade-uninstall.md`). Breaking CRD changes require a new API version
-  with conversion.
+- **NFR10 Versioning:** SemVer for the **product**. The CRD serves `v1beta1` and
+  `v1alpha1` with the same schema and stores `v1alpha1`, so that a rollback to 1.1
+  works. The operator MUST work with the CRD of an earlier 1.x release, since Helm
+  does not update CRDs. Breaking CRD changes require a new API version with
+  conversion.
 
 ---
 
@@ -973,8 +986,7 @@ v1 ships no CLI (N7). Documented `kubectl` recipes cover:
 ## 19. Deferred / Post-1.0 Backlog
 
 Secrets Store CSI & Vault injector/CSI ·
-`kohenctl` · git webhooks (disabled-by-default design exists in v0.5 history) ·
-signed-commit verification · overlay/light templating · `ConfigMap` splitting ·
+`kohenctl` · signed-commit verification · light templating · `ConfigMap` splitting ·
 Reloader interop mode · progressive rollout strategies ·
 in-repo `kohen.yaml` control surface · strict multi-tenant authorization
 (policy CR / admission webhook) · sidecar/env-var mode · direct-file-volume
@@ -982,7 +994,7 @@ mode · sync history CR (`ConfigRelease`) · **watch-driven secret rotation**
 (metadata informers) · **R-AUTH.2**
 referable-secret policy · nested
 mount overlap rejection beyond exact path equality · API promote to
-`v1beta1`/`v1`.
+`v1`.
 
 ---
 

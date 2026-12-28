@@ -9,7 +9,7 @@ The operator watches ALL namespaces (cluster scope).
 
 Create a ConfigSync to keep a workload in sync with a git path:
 
-  apiVersion: kohen.dev/v1alpha1
+  apiVersion: kohen.dev/v1beta1
   kind: ConfigSync
   metadata:
     name: app

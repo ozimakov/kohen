@@ -4,7 +4,12 @@ package e2e
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"net/http"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -218,6 +223,130 @@ func TestU1Rollback(t *testing.T) {
 		}
 		if !strings.HasPrefix(got.Status.SourceCommit, sha1[:8]) && got.Status.SourceCommit != sha1 {
 			return fmt.Errorf("sourceCommit = %q, want %q", got.Status.SourceCommit, sha1)
+		}
+		return nil
+	})
+}
+
+// TestU1BasePaths checks that shared config is combined with the app's own, and
+// that a change to it reaches the app.
+func TestU1BasePaths(t *testing.T) {
+	ctx := context.Background()
+	c := newClient(t)
+	ns := "kohen-e2e-basepaths"
+
+	setupNamespace(t, c, ns)
+	deployGitServer(t, c, ns, "gitserver", nil)
+	deployDeployment(t, c, ns, "app")
+	createCredentialSecret(t, c, ns, "git-creds", insecureTLSSecret())
+	commitFile(t, ns, "gitserver", 18454, "common/log.yaml", "level: info\n")
+	commitFile(t, ns, "gitserver", 18454, "common/limits.yaml", "max: 1\n")
+	commitFile(t, ns, "gitserver", 18454, "app/limits.yaml", "max: 9\n")
+
+	cs := &kohenv1alpha1.ConfigSync{
+		ObjectMeta: metav1.ObjectMeta{Name: "bp-sync", Namespace: ns},
+		Spec: kohenv1alpha1.ConfigSyncSpec{
+			Source: kohenv1alpha1.GitSource{
+				URL:           gitURL(ns, "gitserver"),
+				AuthSecretRef: &kohenv1alpha1.LocalObjectReference{Name: "git-creds"},
+			},
+			Path:        "app",
+			BasePaths:   []string{"common"},
+			WorkloadRef: kohenv1alpha1.WorkloadReference{Kind: "Deployment", Name: "app"},
+			Sync:        kohenv1alpha1.SyncSpec{Interval: metav1.Duration{Duration: 5 * time.Second}},
+		},
+	}
+	if err := c.Create(ctx, cs); err != nil {
+		t.Fatalf("create configsync: %v", err)
+	}
+	configSyncReady(t, c, client.ObjectKeyFromObject(cs), 120*time.Second)
+
+	rendered := func(log string) {
+		t.Helper()
+		eventually(t, 60*time.Second, "combined config", func() error {
+			cm := &corev1.ConfigMap{}
+			if err := c.Get(ctx, client.ObjectKey{Namespace: ns, Name: "app-config"}, cm); err != nil {
+				return err
+			}
+			if cm.Data["limits.yaml"] != "max: 9\n" || cm.Data["log.yaml"] != log {
+				return fmt.Errorf("data = %q", cm.Data)
+			}
+			return nil
+		})
+	}
+	rendered("level: info\n")
+	commitFile(t, ns, "gitserver", 18454, "common/log.yaml", "level: debug\n")
+	rendered("level: debug\n")
+}
+
+// TestU1Webhook checks that a signed push webhook syncs a ConfigSync that would
+// not poll during the test, and that an unsigned one does not.
+func TestU1Webhook(t *testing.T) {
+	ctx := context.Background()
+	c := newClient(t)
+	ns := "kohen-e2e-webhook"
+
+	setupNamespace(t, c, ns)
+	deployGitServer(t, c, ns, "gitserver", nil)
+	deployDeployment(t, c, ns, "app")
+	createCredentialSecret(t, c, ns, "git-creds", insecureTLSSecret())
+	commitFile(t, ns, "gitserver", 18455, "app/v.yaml", "v: 1\n")
+
+	cs := &kohenv1alpha1.ConfigSync{
+		ObjectMeta: metav1.ObjectMeta{Name: "hook-sync", Namespace: ns},
+		Spec: kohenv1alpha1.ConfigSyncSpec{
+			Source: kohenv1alpha1.GitSource{
+				URL:           gitURL(ns, "gitserver"),
+				AuthSecretRef: &kohenv1alpha1.LocalObjectReference{Name: "git-creds"},
+			},
+			Path:        "app",
+			WorkloadRef: kohenv1alpha1.WorkloadReference{Kind: "Deployment", Name: "app"},
+			Sync:        kohenv1alpha1.SyncSpec{Interval: metav1.Duration{Duration: time.Hour}},
+		},
+	}
+	if err := c.Create(ctx, cs); err != nil {
+		t.Fatalf("create configsync: %v", err)
+	}
+	configSyncReady(t, c, client.ObjectKeyFromObject(cs), 120*time.Second)
+	sha := commitFile(t, ns, "gitserver", 18455, "app/v.yaml", "v: 2\n")
+
+	pf := exec.Command("kubectl", "port-forward", "-n", "kohen-system", "svc/kohen-receiver", "18456:80")
+	if err := pf.Start(); err != nil {
+		t.Fatalf("port-forward: %v", err)
+	}
+	defer func() { _ = pf.Process.Kill() }()
+
+	body := fmt.Sprintf(`{"ref":"refs/heads/main","repository":{"clone_url":%q}}`, gitURL(ns, "gitserver"))
+	mac := hmac.New(sha256.New, []byte("e2e-webhook-token"))
+	mac.Write([]byte(body))
+	send := func(signature string, want int) {
+		t.Helper()
+		eventually(t, 30*time.Second, "webhook answer", func() error {
+			req, err := http.NewRequest(http.MethodPost, "http://127.0.0.1:18456/hook", strings.NewReader(body))
+			if err != nil {
+				return err
+			}
+			req.Header.Set("X-Hub-Signature-256", signature)
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				return err
+			}
+			_ = resp.Body.Close()
+			if resp.StatusCode != want {
+				return fmt.Errorf("status = %d, want %d", resp.StatusCode, want)
+			}
+			return nil
+		})
+	}
+	send("sha256=00", http.StatusUnauthorized)
+	send("sha256="+hex.EncodeToString(mac.Sum(nil)), http.StatusAccepted)
+	eventually(t, 60*time.Second, "pushed commit synced", func() error {
+		got := &kohenv1alpha1.ConfigSync{}
+		if err := c.Get(ctx, client.ObjectKeyFromObject(cs), got); err != nil {
+			return err
+		}
+		if got.Status.SourceCommit != sha {
+			return fmt.Errorf("sourceCommit = %q, want %q", got.Status.SourceCommit, sha)
 		}
 		return nil
 	})

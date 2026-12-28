@@ -87,6 +87,11 @@ func (in *ConfigSyncList) DeepCopyObject() runtime.Object {
 func (in *ConfigSyncSpec) DeepCopyInto(out *ConfigSyncSpec) {
 	*out = *in
 	in.Source.DeepCopyInto(&out.Source)
+	if in.BasePaths != nil {
+		in, out := &in.BasePaths, &out.BasePaths
+		*out = make([]string, len(*in))
+		copy(*out, *in)
+	}
 	out.WorkloadRef = in.WorkloadRef
 	out.ConfigMap = in.ConfigMap
 	out.Wiring = in.Wiring

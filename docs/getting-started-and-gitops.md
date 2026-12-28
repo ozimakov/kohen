@@ -86,7 +86,7 @@ This is the minimum viable usage from `SPEC.md` §1.2 — apply it **verbatim**
 `checkout` exists in namespace `checkout`.
 
 ```yaml
-apiVersion: kohen.dev/v1alpha1
+apiVersion: kohen.dev/v1beta1
 kind: ConfigSync
 metadata:
   name: checkout-prod
@@ -122,6 +122,9 @@ first container via Server-Side Apply (Kohen-owned fields only); (3) stamps the
 config version as the pod-template annotation `kohen.dev/config-sha`; and (4) on
 every future change, updates the `ConfigMap` and triggers exactly one rolling
 update (`rollout: auto`).
+
+Files that several services or environments share can come from other paths; see
+[shared config](./reference.md#shared-config).
 
 ## 4. Verify the wiring
 

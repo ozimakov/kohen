@@ -75,7 +75,7 @@ cert-manager, sealed-secrets, another operator, or `kubectl`). Kohen awaits its
 existence (and, for an env surface, the referenced `key`) and wires it.
 
 ```yaml
-apiVersion: kohen.dev/v1alpha1
+apiVersion: kohen.dev/v1beta1
 kind: ConfigSync
 metadata:
   name: checkout-prod

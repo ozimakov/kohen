@@ -13,10 +13,11 @@ The Helm chart `version` and `appVersion` equal the product version.
 ### Product SemVer vs API version
 
 - **Product** releases follow SemVer (`v1.0.0`, chart `version` / `appVersion`).
-- The served CRD API in v1.0.x is **`kohen.dev/v1alpha1`**. That is intentional:
-  the alpha API version signals that a future `v1beta1`/`v1` may introduce
-  conversion. Within `1.0.x`, compatible field additions are preferred over
-  breaks.
+- The API is **`kohen.dev/v1beta1`** since 1.2. Fields are added, but not removed or
+  changed incompatibly.
+- **`kohen.dev/v1alpha1`** is the same API under its earlier name and keeps working in
+  every 1.x release. Change `apiVersion` in your manifests when it suits you; objects in
+  the cluster need no migration.
 
 ### CRD upgrade policy
 
@@ -29,8 +30,8 @@ The Helm chart `version` and `appVersion` equal the product version.
   the old CRD does not know.
 - **Compatible changes** (new optional fields, additional validation) need no
   further steps.
-- **Breaking changes** require a new API version (`v1beta1`, etc.) with a
-  conversion webhook — not expected in v1.0.x.
+- **Breaking changes** require a new API version with
+  conversion, and are not expected in 1.x.
 - Always review the [CHANGELOG](../CHANGELOG.md) / release notes before upgrading
   across minor versions.
 
@@ -40,7 +41,7 @@ Upgrades roll the operator Deployment when the image or config changes. Running
 `ConfigSync` resources continue to reconcile.
 
 ```bash
-VERSION=1.1.0
+VERSION=1.2.0
 CHART=oci://ghcr.io/ozimakov/kohen/charts/kohen
 
 # 1) CRDs
@@ -59,6 +60,12 @@ old one lacked.
 
 If the first step reports a field manager conflict, the CRD was installed by
 Helm; add `--force-conflicts`.
+
+### From 1.0 or 1.1
+
+Nothing restarts. Use `spec.basePaths` and `v1beta1` only after both steps: an older
+operator removes fields it does not know from the objects it updates. Before you go back
+to 1.1, change manifests that use them.
 
 ### From 1.0.0-rc.1
 
@@ -86,7 +93,7 @@ for namespaced scope):
 
 ```bash
 kubectl apply --server-side --force-conflicts \
-  -f https://github.com/ozimakov/kohen/releases/download/v1.1.0/kohen.yaml
+  -f https://github.com/ozimakov/kohen/releases/download/v1.2.0/kohen.yaml
 kubectl -n kohen-system rollout status deploy/kohen
 ```
 

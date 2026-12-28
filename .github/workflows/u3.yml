@@ -74,15 +74,22 @@ jobs:
             --set installCRDs=true \
             --wait --timeout 5m
 
+      # The suite includes the U1 tests, one of which sends webhooks.
+      - name: Create the webhook secret
+        run: |
+          kubectl create namespace kohen-system
+          kubectl -n kohen-system create secret generic kohen-receiver --from-literal=token=e2e-webhook-token
+
       - name: Install Kohen (Helm)
         if: matrix.install == 'helm'
         run: |
           helm install kohen deploy/helm/kohen \
-            --namespace kohen-system --create-namespace \
+            --namespace kohen-system \
             --set image.repository=kohen \
             --set image.tag=e2e \
             --set image.pullPolicy=Never \
             --set operatorConfig.allowInsecureGitTLS=true \
+            --set receiver.enabled=true --set receiver.existingSecret=kohen-receiver \
             --set operatorConfig.maxDegradedDuration=45s \
             --set 'operatorConfig.secretStoreAllowList={fake-store}' \
             --set 'operatorConfig.sourceAllowList={svc}' \
@@ -91,13 +98,13 @@ jobs:
       - name: Install Kohen (plain manifests)
         if: matrix.install == 'manifests'
         run: |
-          kubectl create namespace kohen-system --dry-run=client -o yaml | kubectl apply -f -
           helm template kohen deploy/helm/kohen --include-crds \
             --namespace kohen-system \
             --set image.repository=kohen \
             --set image.tag=e2e \
             --set image.pullPolicy=Never \
             --set operatorConfig.allowInsecureGitTLS=true \
+            --set receiver.enabled=true --set receiver.existingSecret=kohen-receiver \
             --set operatorConfig.maxDegradedDuration=45s \
             --set 'operatorConfig.secretStoreAllowList={fake-store}' \
             --set 'operatorConfig.sourceAllowList={svc}' \
@@ -203,9 +210,18 @@ jobs:
       - name: Install Argo CD
         if: matrix.tool == 'argocd'
         run: |
+          curl -fsSL --retry 5 -o /tmp/argocd.yaml \
+            "https://raw.githubusercontent.com/argoproj/argo-cd/${ARGOCD_VERSION}/manifests/core-install.yaml"
+          # Redis comes from public.ecr.aws, which limits anonymous pulls per
+          # address. Docker Hub has the same image.
+          redis="$(grep -om1 'public.ecr.aws/docker/library/redis:[^ ]*' /tmp/argocd.yaml)"
+          echo "FROM ${redis#public.ecr.aws/docker/library/}" > /tmp/redis.Dockerfile
+          scripts/ci-docker-retry.sh docker build -t kohen-e2e-redis:e2e -f /tmp/redis.Dockerfile .
+          kind load docker-image kohen-e2e-redis:e2e --name kohen-gitops
           kubectl create namespace argocd
-          kubectl apply -n argocd --server-side \
-            -f "https://raw.githubusercontent.com/argoproj/argo-cd/${ARGOCD_VERSION}/manifests/core-install.yaml"
+          sed "s#${redis}#kohen-e2e-redis:e2e#" /tmp/argocd.yaml | kubectl apply -n argocd --server-side -f -
+          kubectl -n argocd patch deploy/argocd-redis --type=json \
+            -p '[{"op":"replace","path":"/spec/template/spec/containers/0/imagePullPolicy","value":"Never"}]'
           # Argo CD's own network policies are not under test, and kind has dropped
           # the controller's connections to Redis with them.
           kubectl -n argocd delete networkpolicy --all
@@ -253,6 +269,8 @@ jobs:
       - name: Diagnostics
         if: failure()
         run: |
+          kubectl get pods -A -o wide || true
+          kubectl get events -A --field-selector type=Warning --sort-by=.lastTimestamp | tail -40 || true
           kubectl get deploy app -n "kohen-e2e-live-${{ matrix.tool }}" -o yaml --show-managed-fields || true
           for kind in applications gitrepositories kustomizations configsyncs; do
             kubectl get "$kind" -A -o yaml || true

@@ -1,0 +1,18 @@
+{{- if .Values.receiver.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "kohen.fullname" . }}-receiver
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kohen.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "kohen.selectorLabels" . | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.receiver.port }}
+      targetPort: receiver
+      protocol: TCP
+{{- end }}

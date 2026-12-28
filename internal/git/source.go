@@ -14,6 +14,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -37,6 +38,10 @@ type Reference struct {
 	// Path is the subpath within the repo whose files are returned. Empty means
 	// the repository root.
 	Path string
+	// BasePaths are subpaths whose files are returned too. A file in Path
+	// replaces the same file in a base path, and a later base path replaces an
+	// earlier one.
+	BasePaths []string
 }
 
 func (r Reference) withDefaults() Reference {
@@ -50,7 +55,8 @@ func (r Reference) withDefaults() Reference {
 type Result struct {
 	// Commit is the resolved commit SHA (plain git SHA, SPEC §11.1).
 	Commit string
-	// Dir is the absolute path to the requested subpath on disk.
+	// Dir is the absolute path to the requested subpath on disk, combined with
+	// the base paths if there are any.
 	Dir string
 	// WorktreeDir is the absolute path to the checkout root.
 	WorktreeDir string
@@ -168,9 +174,13 @@ func (c *Client) fetch(ctx context.Context, ref Reference, cred *Credential) (*R
 	if err := c.validate(ctx, p); err != nil {
 		return nil, err
 	}
-	subPath, err := sanitizePath(ref.Path)
-	if err != nil {
-		return nil, err
+	var subPaths []string // in order of precedence, lowest first
+	for _, p := range append(slices.Clone(ref.BasePaths), ref.Path) {
+		subPath, err := sanitizePath(p)
+		if err != nil {
+			return nil, err
+		}
+		subPaths = append(subPaths, subPath)
 	}
 
 	auth, cleanupAuth, err := cred.authMethod(p)
@@ -193,18 +203,41 @@ func (c *Client) fetch(ctx context.Context, ref Reference, cred *Credential) (*R
 		return nil, err
 	}
 
+	var dirs []string
+	for _, subPath := range subPaths {
+		dir, err := locate(worktreeDir, subPath, commit)
+		if err != nil {
+			_ = cleanup()
+			return nil, err
+		}
+		dirs = append(dirs, dir)
+	}
+	if len(dirs) == 1 {
+		return &Result{Commit: commit, Dir: dirs[0], WorktreeDir: worktreeDir, Cleanup: cleanup}, nil
+	}
+
+	combined, err := layer(dirs)
+	if err != nil {
+		_ = cleanup()
+		return nil, err
+	}
+	return &Result{Commit: commit, Dir: combined, WorktreeDir: worktreeDir, Cleanup: func() error {
+		return errors.Join(os.RemoveAll(combined), cleanup())
+	}}, nil
+}
+
+// locate returns the directory of subPath in the worktree.
+func locate(worktreeDir, subPath, commit string) (string, error) {
 	subDir := filepath.Join(worktreeDir, filepath.FromSlash(subPath))
 	if !within(worktreeDir, subDir) {
-		_ = cleanup()
-		return nil, newError(ReasonPathNotFound, "resolved subpath escapes the repository")
+		return "", newError(ReasonPathNotFound, "resolved subpath escapes the repository")
 	}
 	if _, statErr := os.Stat(subDir); statErr != nil {
-		_ = cleanup()
 		if os.IsNotExist(statErr) {
-			return nil, newError(ReasonPathNotFound,
+			return "", newError(ReasonPathNotFound,
 				"path "+subPath+" was not found at commit "+commit)
 		}
-		return nil, wrapError(ReasonFetchFailed, statErr, "accessing subpath %q", subPath)
+		return "", wrapError(ReasonFetchFailed, statErr, "accessing subpath %q", subPath)
 	}
 
 	// Defense in depth (SPEC R7.5 / TM6): ensure the subpath does not escape the
@@ -212,11 +245,9 @@ func (c *Client) fetch(ctx context.Context, ref Reference, cred *Credential) (*R
 	// go-git's checkout tends to neutralize escaping symlinks, but we make the
 	// containment guarantee our own rather than relying on library internals.
 	if err := verifyContained(worktreeDir, subDir); err != nil {
-		_ = cleanup()
-		return nil, err
+		return "", err
 	}
-
-	return &Result{Commit: commit, Dir: subDir, WorktreeDir: worktreeDir, Cleanup: cleanup}, nil
+	return subDir, nil
 }
 
 // obtainWorktree returns a checkout for the resolved ref, reusing a cached

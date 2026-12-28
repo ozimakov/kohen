@@ -20,7 +20,8 @@ Server-Side Apply) rather than sidecars or a private volume protocol. For when
 
 ## Reconcile flow
 
-1. **Fetch** git at `spec.source.ref` + `spec.path`
+1. **Fetch** git at `spec.source.ref` + `spec.path`, with
+   [shared files](./reference.md#shared-config) from `spec.basePaths`
 2. **Render** files → `ConfigMap` (manifests and `kohen.*` excluded)
 3. **Resolve** `spec.secretRefs` (ESO, or a native `Secret`, also one from a
    `SealedSecret`)

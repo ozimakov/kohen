@@ -48,6 +48,7 @@ generate: $(CONTROLLER_GEN) ## Generate deepcopy code.
 .PHONY: manifests
 manifests: $(CONTROLLER_GEN) ## Generate CRD manifests + RBAC role and sync CRD into the Helm chart.
 	$(CONTROLLER_GEN) crd paths=./api/... output:crd:artifacts:config=config/crd/bases
+	$(GO) run ./hack/crd-versions config/crd/bases/kohen.dev_configsyncs.yaml
 	$(CONTROLLER_GEN) rbac:roleName=kohen-manager-role paths=./internal/controller/... output:rbac:artifacts:config=config/rbac
 	mkdir -p deploy/helm/kohen/crds
 	cp config/crd/bases/*.yaml deploy/helm/kohen/crds/

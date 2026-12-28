@@ -8,10 +8,11 @@ as the code.
 
 | Path | What |
 | --- | --- |
-| `api/v1alpha1/` | The `ConfigSync` type and its validation |
+| `api/v1alpha1/` | The `ConfigSync` type and its validation. `hack/crd-versions` serves it as `v1beta1` too |
 | `internal/controller/` | The reconcile loop |
 | `internal/git/` | Fetching, credentials, URL guards |
 | `internal/render/`, `internal/apply/`, `internal/wire/`, `internal/rollout/` | Files → `ConfigMap` → mount → rolling update |
+| `internal/receiver/` | Push webhooks |
 | `internal/secret/`, `internal/manifest/` | Secret backends, manifests read from git |
 | `deploy/helm/kohen/` | The chart |
 | `test/e2e/` | Tests on kind; see [`test/README.md`](./test/README.md) |
@@ -40,5 +41,5 @@ as the code.
 
 Merging a new `version` and `appVersion` in `deploy/helm/kohen/Chart.yaml` to `main`
 builds, signs and publishes the release, then creates the tag. In the same pull request,
-add the changelog section and update the version in `docs/install.md` and
+add the changelog section and update the version in `docs/install.md`, `docs/webhooks.md` and
 `docs/upgrade-uninstall.md`.
