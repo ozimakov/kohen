@@ -166,11 +166,13 @@ func RepoKey(raw string) string {
 	if err != nil {
 		return ""
 	}
+	// Hosts for SSH over port 443, such as ssh.github.com and altssh.gitlab.com.
+	host := strings.TrimPrefix(strings.TrimPrefix(strings.ToLower(p.host), "alt"), "ssh.")
 	path := strings.TrimSuffix(strings.Trim(p.path, "/"), ".git")
 	if path == "" {
 		return ""
 	}
-	return strings.ToLower(p.host + "/" + path)
+	return host + "/" + strings.ToLower(path)
 }
 
 // validate applies the security guards to a parsed URL: SSRF IP guards

@@ -63,8 +63,9 @@ Helm; add `--force-conflicts`.
 
 ### From 1.0 or 1.1
 
-Nothing restarts. `spec.basePaths` and `v1beta1` need the new CRD (step 1). To go back,
-first change manifests that use them.
+Nothing restarts. Use `spec.basePaths` and `v1beta1` only after both steps: an older
+operator removes fields it does not know from the objects it updates. Before you go back
+to 1.1, change manifests that use them.
 
 ### From 1.0.0-rc.1
 

@@ -41,5 +41,5 @@ as the code.
 
 Merging a new `version` and `appVersion` in `deploy/helm/kohen/Chart.yaml` to `main`
 builds, signs and publishes the release, then creates the tag. In the same pull request,
-add the changelog section and update the version in `docs/install.md` and
+add the changelog section and update the version in `docs/install.md`, `docs/webhooks.md` and
 `docs/upgrade-uninstall.md`.

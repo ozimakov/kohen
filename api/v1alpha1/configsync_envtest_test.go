@@ -88,6 +88,19 @@ func TestConfigSyncValidation(t *testing.T) {
 		{"base path above path", func(cs *kohenv1alpha1.ConfigSync) {
 			cs.Spec.Path, cs.Spec.BasePaths = "app/prod", []string{"common", "app"}
 		}},
+		{"base path is the root", func(cs *kohenv1alpha1.ConfigSync) { cs.Spec.BasePaths = []string{"."} }},
+		{"base path above path, trailing slash", func(cs *kohenv1alpha1.ConfigSync) {
+			cs.Spec.Path, cs.Spec.BasePaths = "app/prod", []string{"app/"}
+		}},
+		{"base path above path, dot", func(cs *kohenv1alpha1.ConfigSync) {
+			cs.Spec.Path, cs.Spec.BasePaths = "app/prod", []string{"./app"}
+		}},
+		{"base path equal to path, double slash", func(cs *kohenv1alpha1.ConfigSync) {
+			cs.Spec.Path, cs.Spec.BasePaths = "app/prod", []string{"app//prod"}
+		}},
+		{"path with a dot, below a base path", func(cs *kohenv1alpha1.ConfigSync) {
+			cs.Spec.Path, cs.Spec.BasePaths = "./app/prod", []string{"app"}
+		}},
 		{"base path below path", func(cs *kohenv1alpha1.ConfigSync) {
 			cs.Spec.Path, cs.Spec.BasePaths = "app", []string{"app/common"}
 		}},

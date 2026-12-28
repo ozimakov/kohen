@@ -306,6 +306,10 @@ spec:
             - message: a base path must not contain path or lie within it
               rule: '!has(self.basePaths) || self.basePaths.all(b, !(self.path + ''/'').startsWith(b
                 + ''/'') && !(b + ''/'').startsWith(self.path + ''/''))'
+            - message: with basePaths, write paths as a/b, without '.', '//' or a
+                trailing slash
+              rule: '!has(self.basePaths) || (self.basePaths + [self.path]).all(p,
+                !(''/'' + p + ''/'').contains(''//'') && !(''/'' + p + ''/'').contains(''/./''))'
             - message: 'env-surfaced secretRefs require a rollout; remove rollout:
                 none or use surface.as=file (SPEC §9.1)'
               rule: self.rollout != 'none' || !has(self.secretRefs) || self.secretRefs.all(r,
@@ -769,6 +773,10 @@ spec:
             - message: a base path must not contain path or lie within it
               rule: '!has(self.basePaths) || self.basePaths.all(b, !(self.path + ''/'').startsWith(b
                 + ''/'') && !(b + ''/'').startsWith(self.path + ''/''))'
+            - message: with basePaths, write paths as a/b, without '.', '//' or a
+                trailing slash
+              rule: '!has(self.basePaths) || (self.basePaths + [self.path]).all(p,
+                !(''/'' + p + ''/'').contains(''//'') && !(''/'' + p + ''/'').contains(''/./''))'
             - message: 'env-surfaced secretRefs require a rollout; remove rollout:
                 none or use surface.as=file (SPEC §9.1)'
               rule: self.rollout != 'none' || !has(self.secretRefs) || self.secretRefs.all(r,

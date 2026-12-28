@@ -7,14 +7,16 @@ not need this.
 
 ## 1. Turn it on
 
-Create a Secret with a random token, and point the chart at it:
+Create a Secret with a random token, and point the chart at it. Set `--version` to the
+release you run; to upgrade as well, follow the
+[upgrade guide](./upgrade-uninstall.md#helm-upgrade) first.
 
 ```bash
 kubectl -n kohen-system create secret generic kohen-receiver \
   --from-literal=token="$(openssl rand -hex 32)"
 
 helm upgrade kohen oci://ghcr.io/ozimakov/kohen/charts/kohen \
-  --namespace kohen-system --reset-then-reuse-values \
+  --version 1.2.0 --namespace kohen-system --reset-then-reuse-values \
   --set receiver.enabled=true --set receiver.existingSecret=kohen-receiver
 ```
 
@@ -51,7 +53,11 @@ spec:
 ## 3. Add the webhook
 
 On the config repository, add a webhook for push events with the URL
-`https://kohen-hooks.example.com/hook` and the token:
+`https://kohen-hooks.example.com/hook` and the token, which this prints:
+
+```bash
+kubectl -n kohen-system get secret kohen-receiver -o jsonpath='{.data.token}' | base64 -d
+```
 
 | Git host | Setting |
 | --- | --- |
@@ -59,7 +65,8 @@ On the config repository, add a webhook for push events with the URL
 | GitLab | **Secret token** |
 | Bitbucket Cloud | **Secret** |
 
-For anything else, such as a CI job, send the same request yourself:
+For anything else, such as a CI job, send the same request yourself, with the
+token in `TOKEN`:
 
 ```bash
 body='{"ref":"refs/heads/main","repository":{"clone_url":"https://git.example.com/acme/platform-config.git"}}'
@@ -87,7 +94,7 @@ Look at the delivery log of your git host first.
 | `202` | Accepted. If no sync starts, compare `source.url` and `ref` with what was pushed |
 | `400` | Not JSON (check the content type), or no repository in it |
 | `401` | The token differs, or the request has no signature |
-| `413` | The payload is larger than 5 MiB. The next poll picks up the push |
+| `413` | The payload is larger than 2 MiB. The next poll picks up the push |
 | `503` | Too many webhooks at once. The next poll picks up the push |
 
 The metric `kohen_webhooks_total` counts requests by result.

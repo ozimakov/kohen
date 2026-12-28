@@ -12,26 +12,38 @@ import (
 //
 // Symlinks are copied as they are. The renderer and the manifest loader reject
 // those that leave the tree (SPEC R7.5), exactly as for a single path.
-func layer(dirs []string) (dir string, err error) {
-	dir, err = os.MkdirTemp("", checkoutPrefix+"*")
+func layer(dirs []string) (string, error) {
+	dir, err := os.MkdirTemp("", checkoutPrefix+"*")
 	if err != nil {
 		return "", wrapError(ReasonFetchFailed, err, "creating work directory")
 	}
-	defer func() {
-		if err != nil {
-			_ = os.RemoveAll(dir)
-		}
-	}()
-	for _, src := range dirs {
-		// The path itself may be a symlink within the repository.
-		if src, err = filepath.EvalSymlinks(src); err != nil {
-			return "", wrapError(ReasonFetchFailed, err, "resolving a config path")
-		}
-		if err = layerOne(dir, src); err != nil {
-			return "", wrapError(ReasonFetchFailed, err, "combining config paths")
-		}
+	if err := layerAll(dir, dirs); err != nil {
+		_ = os.RemoveAll(dir)
+		return "", err
 	}
 	return dir, nil
+}
+
+func layerAll(dst string, dirs []string) error {
+	for _, dir := range dirs {
+		// The path itself may be a symlink within the repository.
+		src, err := filepath.EvalSymlinks(dir)
+		if err != nil {
+			return wrapError(ReasonFetchFailed, err, "resolving a config path")
+		}
+		info, err := os.Stat(src)
+		if err != nil {
+			return wrapError(ReasonFetchFailed, err, "accessing a config path")
+		}
+		// Walking a file finds nothing, and the workload would lose its config.
+		if !info.IsDir() {
+			return newError(ReasonPathNotFound, "path "+filepath.Base(dir)+" is a file, not a directory")
+		}
+		if err := layerOne(dst, src); err != nil {
+			return wrapError(ReasonFetchFailed, err, "combining config paths")
+		}
+	}
+	return nil
 }
 
 func layerOne(dst, src string) error {

@@ -56,11 +56,20 @@ func TestFetchBasePaths(t *testing.T) {
 		}
 	}
 
-	ref.BasePaths = []string{"org", "missing"}
-	if _, err := c.Fetch(context.Background(), ref, nil); err == nil {
-		t.Error("a missing base path must fail")
-	} else if reason, _ := ReasonOf(err); reason != ReasonPathNotFound {
-		t.Errorf("reason = %q, want %q", reason, ReasonPathNotFound)
+	t.Setenv("TMPDIR", t.TempDir())
+	for name, ref := range map[string]Reference{
+		"missing base path": {URL: f.dir, Path: "org", BasePaths: []string{"team", "missing"}},
+		"file as base path": {URL: f.dir, Path: "org", BasePaths: []string{"team/tls.yaml"}},
+		"file as path":      {URL: f.dir, Path: "org/tls.yaml", BasePaths: []string{"team"}},
+	} {
+		if _, err := c.Fetch(context.Background(), ref, nil); err == nil {
+			t.Errorf("%s: want an error", name)
+		} else if reason, _ := ReasonOf(err); reason != ReasonPathNotFound {
+			t.Errorf("%s: reason = %q, want %q", name, reason, ReasonPathNotFound)
+		}
+	}
+	if left, _ := os.ReadDir(os.TempDir()); len(left) != 0 {
+		t.Errorf("failed fetches left %v", left)
 	}
 }
 

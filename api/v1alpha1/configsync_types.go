@@ -209,6 +209,7 @@ func (r *SecretReference) SecretName() string {
 // +kubebuilder:validation:XValidation:rule="!self.path.startsWith('/') && !self.path.contains('..')",message="path must be a repository-relative path without '..' segments"
 // +kubebuilder:validation:XValidation:rule="!has(self.basePaths) || self.basePaths.all(b, !b.startsWith('/') && !b.contains('..'))",message="basePaths must be repository-relative paths without '..' segments"
 // +kubebuilder:validation:XValidation:rule="!has(self.basePaths) || self.basePaths.all(b, !(self.path + '/').startsWith(b + '/') && !(b + '/').startsWith(self.path + '/'))",message="a base path must not contain path or lie within it"
+// +kubebuilder:validation:XValidation:rule="!has(self.basePaths) || (self.basePaths + [self.path]).all(p, !('/' + p + '/').contains('//') && !('/' + p + '/').contains('/./'))",message="with basePaths, write paths as a/b, without '.', '//' or a trailing slash"
 // The env/file distinction below is expressed through the presence of
 // surface.envVar / surface.mountPath (a CEL-safe proxy for surface.as; see
 // SecretSurface) so the rules can compile without naming the reserved `as`

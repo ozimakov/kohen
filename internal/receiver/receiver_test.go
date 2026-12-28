@@ -1,14 +1,17 @@
 package receiver
 
 import (
+	"bufio"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -96,12 +99,13 @@ func TestRequest(t *testing.T) {
 		sync("default-ref", "https://user:pw@git.example.com/acme/config", "", false),
 		sync("ssh", "ssh://git@git.example.com:2222/acme/config.git", "main", false),
 		sync("scp", "git@git.example.com:acme/config.git", "main", false),
+		sync("ssh-443", "ssh://git@ssh.git.example.com:443/acme/config.git", "main", false),
 		sync("tag", "https://git.example.com/acme/config.git", "v1", false),
 		sync("other-repo", "https://git.example.com/acme/config-2.git", "main", false),
 		sync("other-host", "https://evil.example.com/acme/config.git", "main", false),
 		sync("suspended", "https://git.example.com/acme/config.git", "main", true),
 	}
-	mainSyncs := "https default-ref ssh scp"
+	mainSyncs := "https default-ref ssh scp ssh-443"
 	for name, tc := range map[string]struct{ body, want string }{
 		"github": {`{"ref":"refs/heads/main","repository":{"full_name":"acme/config","html_url":"https://git.example.com/acme/config",
 			"clone_url":"https://git.example.com/acme/config.git","ssh_url":"git@git.example.com:acme/config.git"}}`, mainSyncs},
@@ -139,5 +143,40 @@ func TestRequest(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Unauthenticated callers cannot make Kohen hold large headers.
+func TestConnectionLimits(t *testing.T) {
+	probe, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := probe.Addr().String()
+	_ = probe.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- (&Receiver{Address: address, Secret: []byte(secret)}).Start(ctx) }()
+
+	var big net.Conn
+	for range 50 {
+		if big, err = net.Dial("tcp", address); err == nil {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = big.Close() }()
+	_, _ = big.Write([]byte("POST /hook HTTP/1.1\r\nHost: x\r\nX-Fill: " + strings.Repeat("a", 32<<10) + "\r\n\r\n"))
+	_ = big.SetReadDeadline(time.Now().Add(5 * time.Second))
+	line, _ := bufio.NewReader(big).ReadString('\n')
+	if !strings.Contains(line, "431") {
+		t.Errorf("oversized headers: got %q, want status 431", line)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Errorf("Start = %v", err)
 	}
 }

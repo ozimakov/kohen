@@ -342,7 +342,8 @@ immediate reconcile; the operator clears it).
 
 **R6.1 Push webhooks** (optional, off by default): the operator MAY listen for push
 webhooks. It MUST authenticate each with a shared secret (HMAC-SHA256 signature or
-GitLab token, compared in constant time), bound body size and concurrency, and use the
+GitLab token, compared in constant time), bound header and body size, connections and
+concurrency, and use the
 payload only to choose which existing `ConfigSync`s get the force-sync annotation. It
 never fetches a URL from a payload. Polling continues regardless.
 

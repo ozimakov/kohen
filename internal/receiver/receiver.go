@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/net/netutil"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
@@ -34,9 +35,11 @@ const (
 
 	// maxBody bounds what an unauthenticated caller can make Kohen hold. A push
 	// with a longer payload is left to polling.
-	maxBody       = 5 << 20
-	maxConcurrent = 4
-	queueLength   = 100
+	maxBody        = 2 << 20
+	maxConcurrent  = 16
+	maxConnections = 64
+	readTimeout    = 10 * time.Second
+	queueLength    = 100
 )
 
 // Receiver is an HTTP server and a manager.Runnable.
@@ -71,13 +74,16 @@ func (r *Receiver) Start(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// Idle or slow connections would otherwise add up until the operator runs out
+	// of memory, which would stop all syncs.
+	listener = netutil.LimitListener(listener, maxConnections)
 	srv := &http.Server{
 		Handler:           r.handler(),
 		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       20 * time.Second,
-		WriteTimeout:      30 * time.Second,
-		IdleTimeout:       time.Minute,
-		MaxHeaderBytes:    64 << 10,
+		ReadTimeout:       readTimeout,
+		WriteTimeout:      2 * readTimeout,
+		IdleTimeout:       readTimeout,
+		MaxHeaderBytes:    8 << 10,
 	}
 	go r.work(ctx)
 	go func() {

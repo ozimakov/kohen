@@ -37,7 +37,7 @@ security-equivalent to creating a `Pod` that can mount namespace `Secret`s.
 | TM7 | Git write ≈ delivery authority | Documented; branch protection is the control | S3.2 |
 | TM8 | Compromised operator pod | Namespace-scoped install; documented blast radius | S3.1 |
 | TM9 | Secret leakage | R8.3 redacting logger + leak tests | S0.2, all reconcile steps |
-| TM10 | Forged or flooding webhooks (receiver enabled) | R6.1 shared secret, size and concurrency limits; a webhook can only request an earlier sync | `docs/webhooks.md` |
+| TM10 | Forged or flooding webhooks (receiver enabled) | R6.1 shared secret, size, connection and concurrency limits; a webhook can only request an earlier sync | `docs/webhooks.md` |
 
 ## Operator configuration (platform admin)
 
