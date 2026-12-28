@@ -56,12 +56,8 @@ jobs:
       - uses: azure/setup-helm@v5
         with:
           version: v3.22.2
-      - name: helm lint
-        run: helm lint deploy/helm/kohen
-      - name: helm template (cluster scope)
-        run: helm template kohen deploy/helm/kohen --include-crds > /dev/null
-      - name: helm template (namespaced scope)
-        run: helm template kohen deploy/helm/kohen --include-crds --set scope=namespaced > /dev/null
+      - name: Lint, render and schema checks
+        run: scripts/chart-test.sh
       - name: SemVer tag validator self-test
         run: make release-validate-test
       - name: Release package dry-run

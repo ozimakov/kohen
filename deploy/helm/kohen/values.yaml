@@ -40,6 +40,27 @@ metrics:
   service:
     enabled: true
     port: 8080
+  # Requires the Prometheus Operator CRDs.
+  serviceMonitor:
+    enabled: false
+    interval: 30s
+    # Extra labels, e.g. the ones your Prometheus selects on.
+    labels: {}
+
+# Useful with replicaCount > 1; the default never blocks a node drain.
+podDisruptionBudget:
+  enabled: false
+  maxUnavailable: 1
+
+# Lets the operator reach only DNS and the ports below, and be reached only on
+# the metrics port. Needs a CNI that enforces NetworkPolicy.
+networkPolicy:
+  enabled: false
+  # HTTPS git, SSH git, and the API server (443 and 6443 cover most clusters).
+  # Add the port of your git server or egress proxy if it differs.
+  egressPorts: [443, 6443, 22]
+  # NetworkPolicy peers allowed to scrape metrics; empty allows all.
+  metricsFrom: []
 
 resources:
   requests:
@@ -63,6 +84,14 @@ securityContext:
   capabilities:
     drop:
       - ALL
+
+# Checkouts live in an emptyDir at /tmp. A size limit protects the node's disk;
+# a pod that exceeds it is evicted and starts over. Empty means no limit.
+tmpVolume:
+  sizeLimit: 2Gi
+
+# Extra environment variables, e.g. HTTPS_PROXY / NO_PROXY for git.
+extraEnv: []
 
 # Extra volumes/mounts if needed (e.g. CA bundles).
 extraVolumes: []

@@ -89,7 +89,18 @@ A second `ConfigSync` targeting the same `workloadRef` degrades with
 ## Metrics & health
 
 The operator exposes Prometheus metrics on port 8080 and health endpoints on
-8081 (`/healthz`, `/readyz`). See the Helm `metrics.service` values.
+8081 (`/healthz`, `/readyz`). With the Prometheus Operator, set
+`metrics.serviceMonitor.enabled=true` (and `metrics.serviceMonitor.labels` if your
+Prometheus selects by label). Two alerts cover most needs:
+
+```yaml
+- alert: KohenSyncDegraded
+  expr: kohen_configsync_degraded == 1
+  for: 15m
+- alert: KohenOperatorDown
+  expr: absent(up{job=~".*kohen.*"} == 1)
+  for: 5m
+```
 
 ## Operator footprint (T6 / NFR3)
 

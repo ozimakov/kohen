@@ -152,6 +152,10 @@ e2e-u3: ## Run the full U3 acceptance gate (U1 + U2 + security + acceptance + up
 	$(MAKE) e2e-acceptance
 	$(MAKE) e2e-lifecycle
 
+.PHONY: verify-chart
+verify-chart: ## Lint and render the Helm chart (needs helm).
+	bash scripts/chart-test.sh
+
 .PHONY: verify-docs
 verify-docs: ## Validate internal markdown links in docs and README.
 	bash scripts/verify-doc-links.sh
