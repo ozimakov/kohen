@@ -1,6 +1,7 @@
 package git
 
 import (
+	"crypto/x509"
 	"os"
 
 	"github.com/go-git/go-git/v5/plumbing/transport"
@@ -30,6 +31,9 @@ type Credential struct {
 	// KnownHosts is an OpenSSH known_hosts file used for host-key verification.
 	KnownHosts []byte
 
+	// CACert is a PEM bundle of certificate authorities trusted for HTTPS in
+	// addition to the system's.
+	CACert []byte
 	// InsecureSkipTLSVerify disables TLS certificate verification for HTTPS.
 	// This is an explicit, logged opt-in (SPEC R7.8) and defaults to off.
 	InsecureSkipTLSVerify bool
@@ -119,7 +123,18 @@ func applyHostKeyPolicy(signer *gitssh.PublicKeys, c *Credential) (func() error,
 	return cleanup, nil
 }
 
-// tlsInsecure reports whether HTTPS TLS verification should be skipped.
-func (c *Credential) tlsInsecure() bool {
-	return c != nil && c.InsecureSkipTLSVerify
+// tlsOptions are the per-fetch TLS settings.
+type tlsOptions struct {
+	insecure bool
+	ca       []byte
+}
+
+func (c *Credential) tlsOptions() (tlsOptions, error) {
+	if c == nil {
+		return tlsOptions{}, nil
+	}
+	if len(c.CACert) > 0 && !x509.NewCertPool().AppendCertsFromPEM(c.CACert) {
+		return tlsOptions{}, newError(ReasonAuthFailed, "ca.crt holds no PEM certificate")
+	}
+	return tlsOptions{insecure: c.InsecureSkipTLSVerify, ca: c.CACert}, nil
 }

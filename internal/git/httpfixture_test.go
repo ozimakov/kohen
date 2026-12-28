@@ -2,6 +2,7 @@ package git
 
 import (
 	"context"
+	"encoding/pem"
 	"net/http"
 	"net/http/cgi"
 	"net/http/httptest"
@@ -39,6 +40,7 @@ type httpGitServer struct {
 	url    string // https://host:port/repo.git
 	first  string
 	second string
+	caPEM  []byte // the server's self-signed certificate
 }
 
 func newHTTPGitServer(t *testing.T, user, pass string) httpGitServer {
@@ -78,7 +80,8 @@ func newHTTPGitServer(t *testing.T, user, pass string) httpGitServer {
 
 	srv := httptest.NewTLSServer(h)
 	t.Cleanup(srv.Close)
-	return httpGitServer{url: srv.URL + "/repo.git", first: fx.first, second: fx.second}
+	return httpGitServer{url: srv.URL + "/repo.git", first: fx.first, second: fx.second,
+		caPEM: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})}
 }
 
 // httpClient returns a Client that permits the loopback fixture host.
@@ -169,5 +172,27 @@ func TestHTTPFetchLoopbackBlockedByDefault(t *testing.T) {
 	_, err := c.Fetch(context.Background(), Reference{URL: srv.url, Ref: "main"}, insecureCred("", ""))
 	if r, _ := ReasonOf(err); r != ReasonSourceNotAllowed {
 		t.Fatalf("reason = %v, want SourceNotAllowed for loopback (err %v)", r, err)
+	}
+}
+
+// TestHTTPFetchPrivateCA: ca.crt makes a private CA trusted without turning
+// verification off; without it the same server is refused.
+func TestHTTPFetchPrivateCA(t *testing.T) {
+	srv := newHTTPGitServer(t, "", "")
+	for _, ref := range []string{"main", srv.first} { // branch and commit take different paths
+		res, err := httpClient().Fetch(context.Background(), Reference{URL: srv.url, Ref: ref}, &Credential{CACert: srv.caPEM})
+		if err != nil {
+			t.Fatalf("ref %s: %v", ref, err)
+		}
+		_ = res.Cleanup()
+	}
+
+	_, err := httpClient().Fetch(context.Background(), Reference{URL: srv.url}, nil)
+	if r, _ := ReasonOf(err); r != ReasonFetchFailed {
+		t.Errorf("untrusted CA: reason = %v, want FetchFailed (err %v)", r, err)
+	}
+	_, err = httpClient().Fetch(context.Background(), Reference{URL: srv.url}, &Credential{CACert: []byte("junk")})
+	if r, _ := ReasonOf(err); r != ReasonAuthFailed {
+		t.Errorf("invalid ca.crt: reason = %v, want AuthFailed (err %v)", r, err)
 	}
 }

@@ -178,13 +178,17 @@ func (c *Client) fetch(ctx context.Context, ref Reference, cred *Credential) (*R
 		return nil, err
 	}
 	defer func() { _ = cleanupAuth() }()
-
-	rr, err := c.resolveRef(ctx, p, auth, cred.tlsInsecure(), ref.Ref)
+	tls, err := cred.tlsOptions()
 	if err != nil {
 		return nil, err
 	}
 
-	worktreeDir, commit, cleanup, err := c.obtainWorktree(ctx, p, auth, cred.tlsInsecure(), ref.Ref, rr)
+	rr, err := c.resolveRef(ctx, p, auth, tls, ref.Ref)
+	if err != nil {
+		return nil, err
+	}
+
+	worktreeDir, commit, cleanup, err := c.obtainWorktree(ctx, p, auth, tls, ref.Ref, rr)
 	if err != nil {
 		return nil, err
 	}
@@ -219,11 +223,11 @@ func (c *Client) fetch(ctx context.Context, ref Reference, cred *Credential) (*R
 // worktree keyed by repo+commit when caching is enabled and the commit is known
 // ahead of cloning (T10). It returns the worktree dir, the resolved commit, and
 // a cleanup that either releases the cache reference or removes the temp dir.
-func (c *Client) obtainWorktree(ctx context.Context, p parsedURL, auth transport.AuthMethod, insecureTLS bool, ref string, rr resolvedRef) (string, string, func() error, error) {
+func (c *Client) obtainWorktree(ctx context.Context, p parsedURL, auth transport.AuthMethod, tls tlsOptions, ref string, rr resolvedRef) (string, string, func() error, error) {
 	if c.cache != nil && rr.hash != "" && p.kind != transportLocal {
 		key := p.raw + "@" + rr.hash
 		entry, err := c.cache.acquire(ctx, key, func(dir string) (string, error) {
-			return c.checkout(ctx, dir, p, auth, insecureTLS, ref, rr)
+			return c.checkout(ctx, dir, p, auth, tls, ref, rr)
 		})
 		if err != nil {
 			return "", "", nil, err
@@ -235,7 +239,7 @@ func (c *Client) obtainWorktree(ctx context.Context, p parsedURL, auth transport
 	if err != nil {
 		return "", "", nil, wrapError(ReasonFetchFailed, err, "creating work directory")
 	}
-	commit, err := c.checkout(ctx, dir, p, auth, insecureTLS, ref, rr)
+	commit, err := c.checkout(ctx, dir, p, auth, tls, ref, rr)
 	if err != nil {
 		_ = os.RemoveAll(dir)
 		return "", "", nil, err
@@ -256,13 +260,13 @@ type resolvedRef struct {
 
 // resolveRef lists remote refs and classifies ref as a branch, a tag, or a
 // commit, capturing the concrete commit SHA when it is known cheaply.
-func (c *Client) resolveRef(ctx context.Context, p parsedURL, auth transport.AuthMethod, insecureTLS bool, ref string) (resolvedRef, error) {
+func (c *Client) resolveRef(ctx context.Context, p parsedURL, auth transport.AuthMethod, tls tlsOptions, ref string) (resolvedRef, error) {
 	remote := gogit.NewRemote(memory.NewStorage(), &config.RemoteConfig{
 		Name: "origin",
 		URLs: []string{p.raw},
 	})
 	refs, err := remote.ListContext(ctx, &gogit.ListOptions{
-		Auth: auth, InsecureSkipTLS: insecureTLS, ProxyOptions: c.proxyOptions(ctx, p.kind),
+		Auth: auth, InsecureSkipTLS: tls.insecure, CABundle: tls.ca, ProxyOptions: c.proxyOptions(ctx, p.kind),
 	})
 	if err != nil {
 		return resolvedRef{}, classifyTransportError(err, "listing remote refs")
@@ -301,12 +305,13 @@ func (c *Client) resolveRef(ctx context.Context, p parsedURL, auth transport.Aut
 // checkout clones dir at the resolved ref and returns the concrete commit SHA.
 // Branch/tag clones are shallow (SPEC T2); commit refs require a full clone plus
 // a checkout, since not all servers support shallow fetch-by-commit.
-func (c *Client) checkout(ctx context.Context, dir string, p parsedURL, auth transport.AuthMethod, insecureTLS bool, ref string, rr resolvedRef) (string, error) {
+func (c *Client) checkout(ctx context.Context, dir string, p parsedURL, auth transport.AuthMethod, tls tlsOptions, ref string, rr resolvedRef) (string, error) {
 	if rr.isCommit {
 		repo, err := gogit.PlainCloneContext(ctx, dir, false, &gogit.CloneOptions{
 			URL:             p.raw,
 			Auth:            auth,
-			InsecureSkipTLS: insecureTLS,
+			InsecureSkipTLS: tls.insecure,
+			CABundle:        tls.ca,
 			ProxyOptions:    c.proxyOptions(ctx, p.kind),
 			Tags:            gogit.AllTags,
 		})
@@ -332,7 +337,8 @@ func (c *Client) checkout(ctx context.Context, dir string, p parsedURL, auth tra
 		Auth:            auth,
 		ReferenceName:   rr.name,
 		SingleBranch:    true,
-		InsecureSkipTLS: insecureTLS,
+		InsecureSkipTLS: tls.insecure,
+		CABundle:        tls.ca,
 		ProxyOptions:    c.proxyOptions(ctx, p.kind),
 	}
 	// Shallow fetch is an optimization that the local transport does not

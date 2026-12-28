@@ -470,7 +470,8 @@ second config surface and precedence rules.
 - **R7.8** Credentials come from a `Secret` in the `ConfigSync` namespace,
   labeled `kohen.dev/git-credential: "true"` (R-AUTH.6), with a documented
   schema:
-  - HTTPS: `username` (optional), `password` (token).
+  - HTTPS: `username` (optional), `password` (token), `ca.crt` (optional PEM
+    bundle of private CAs, trusted in addition to the system's).
   - SSH: `ssh-privatekey`, plus `known_hosts` (host-key verification is ON by
     default; TLS verification is ON by default; disabling either requires an
     explicit, logged opt-in).

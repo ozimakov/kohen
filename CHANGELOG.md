@@ -11,6 +11,8 @@ adheres to [Semantic Versioning](https://semver.org/).
 - `spec.suspend` pauses a sync without deleting it: nothing is fetched or changed,
   and `Ready` reports `Unknown/Suspended`. `kubectl get configsync` shows the
   reason of the `Ready` condition
+- `ca.crt` in the git credential Secret trusts a private CA for HTTPS, so
+  self-hosted git no longer needs `insecure-skip-tls-verify`
 
 ## [1.0.0] — 2026-12-28
 

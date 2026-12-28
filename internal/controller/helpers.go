@@ -82,6 +82,7 @@ func (r *ConfigSyncReconciler) loadCredential(ctx context.Context, cs *kohenv1al
 		PrivateKey: sec.Data["ssh-privatekey"],
 		Passphrase: string(sec.Data["ssh-passphrase"]),
 		KnownHosts: sec.Data["known_hosts"],
+		CACert:     sec.Data["ca.crt"],
 	}
 	if cred.Password == "" {
 		cred.Password = string(sec.Data["token"])
