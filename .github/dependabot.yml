@@ -3,6 +3,11 @@ updates:
   - package-ecosystem: gomod
     directory: /
     schedule: { interval: weekly }
+    # controller-runtime 0.25 is built for Kubernetes 0.37. Raise this limit
+    # together with the controller-runtime minor version.
+    ignore:
+      - dependency-name: "k8s.io/*"
+        versions: [">=0.38.0, <1.0.0"]
     groups:
       kubernetes:
         patterns: ["k8s.io/*", "sigs.k8s.io/*"]
