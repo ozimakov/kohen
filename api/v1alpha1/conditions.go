@@ -28,6 +28,8 @@ const (
 	ReasonSynced      = "Synced"
 	ReasonProgressing = "Progressing"
 	ReasonDegraded    = "Degraded"
+	// ReasonSuspended is used with status Unknown: Kohen is not looking.
+	ReasonSuspended = "Suspended"
 
 	// Fetched reasons.
 	ReasonFetchFailed      = "FetchFailed"

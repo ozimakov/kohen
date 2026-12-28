@@ -835,3 +835,43 @@ func TestPipelineCredentialMissingLabel(t *testing.T) {
 		t.Errorf("expected AuthFailed for unlabeled credential secret, got %+v", c)
 	}
 }
+
+// TestSuspend: a suspended sync changes nothing, resumes where it left off, and
+// cleans up when deleted.
+func TestSuspend(t *testing.T) {
+	env := testenv.Start(t)
+	makeDeployment(t, env, "app")
+	key := client.ObjectKeyFromObject(makeConfigSync(t, env, "sync", "app", kohenv1alpha1.RolloutAuto))
+	f := &fakeFetcher{dir: fixtureDir(t, map[string]string{"app.yaml": "a: 1\n"}), commit: "aaaaaaaaaaaa1111"}
+	r := newReconciler(env, f)
+	reconcileN(t, r, key, 2)
+	before := getDeploy(t, env, "app")
+
+	editSpec(t, env, key, func(s *kohenv1alpha1.ConfigSyncSpec) { s.Suspend = true })
+	f.commit, f.dir = "bbbbbbbbbbbb2222", fixtureDir(t, map[string]string{"app.yaml": "a: 2\n"})
+	reconcileN(t, r, key, 2)
+	cs := getCS(t, env, key)
+	if condStatus(cs, kohenv1alpha1.ConditionReady) != metav1.ConditionUnknown ||
+		conditionReasonOf(cs, kohenv1alpha1.ConditionReady) != kohenv1alpha1.ReasonSuspended ||
+		cs.Status.ObservedGeneration != cs.Generation {
+		t.Errorf("status = %+v", cs.Status)
+	}
+	if after := getDeploy(t, env, "app"); after.ResourceVersion != before.ResourceVersion || cs.Status.SourceCommit != "aaaaaaaaaaaa1111" {
+		t.Error("a suspended sync kept working")
+	}
+
+	editSpec(t, env, key, func(s *kohenv1alpha1.ConfigSyncSpec) { s.Suspend = false })
+	reconcileN(t, r, key, 1)
+	if got := getCS(t, env, key).Status.SourceCommit; got != "bbbbbbbbbbbb2222" {
+		t.Errorf("sourceCommit after resuming = %q", got)
+	}
+
+	editSpec(t, env, key, func(s *kohenv1alpha1.ConfigSyncSpec) { s.Suspend = true })
+	if err := env.Client.Delete(context.Background(), getCS(t, env, key)); err != nil {
+		t.Fatal(err)
+	}
+	reconcileN(t, r, key, 1)
+	if len(getDeploy(t, env, "app").Spec.Template.Spec.Volumes) != 0 {
+		t.Error("deleting a suspended sync left the workload wired")
+	}
+}

@@ -245,6 +245,12 @@ type ConfigSyncSpec struct {
 	// +optional
 	Sync SyncSpec `json:"sync,omitempty"`
 
+	// Suspend stops syncing: Kohen fetches nothing and leaves the ConfigMap and
+	// the workload exactly as they are, until this is set back to false.
+	// Deleting a suspended ConfigSync still cleans up.
+	// +optional
+	Suspend bool `json:"suspend,omitempty"`
+
 	// SecretRefs declares secrets the config references and how they surface
 	// into the workload (SPEC §8). Bounded to keep CEL validation cost within
 	// the API server budget; one ConfigSync per workload rarely needs many.
@@ -326,6 +332,7 @@ type ConfigSyncStatus struct {
 // +kubebuilder:subresource:status
 // +kubebuilder:resource:shortName=cs,categories=kohen
 // +kubebuilder:printcolumn:name="Ready",type=string,JSONPath=`.status.conditions[?(@.type=="Ready")].status`
+// +kubebuilder:printcolumn:name="Reason",type=string,JSONPath=`.status.conditions[?(@.type=="Ready")].reason`
 // +kubebuilder:printcolumn:name="Source-Commit",type=string,JSONPath=`.status.sourceCommit`
 // +kubebuilder:printcolumn:name="Config-Version",type=string,JSONPath=`.status.configVersion`
 // +kubebuilder:printcolumn:name="Workload-Version",type=string,JSONPath=`.status.workloadVersion`

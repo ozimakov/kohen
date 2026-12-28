@@ -104,6 +104,10 @@ func (r *ConfigSyncReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 		}
 	}
 
+	if cs.Spec.Suspend {
+		return r.suspend(ctx, &cs)
+	}
+
 	// Force-sync annotation: clear it so re-setting an identical value re-triggers
 	// and callers get a completion signal (SPEC §6.1).
 	if _, ok := cs.Annotations[kohenv1alpha1.AnnotationSyncNow]; ok {
@@ -131,6 +135,20 @@ func (r *ConfigSyncReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 		return ctrl.Result{}, err
 	}
 	return result, syncErr
+}
+
+// suspend records that spec.suspend is set and does nothing else. There is no
+// requeue: clearing the field triggers a reconcile.
+func (r *ConfigSyncReconciler) suspend(ctx context.Context, cs *kohenv1alpha1.ConfigSync) (ctrl.Result, error) {
+	before := cs.Status.DeepCopy()
+	cs.Status.ObservedGeneration = cs.Generation
+	r.setReady(cs, metav1.ConditionUnknown, kohenv1alpha1.ReasonSuspended, "syncing is suspended (spec.suspend)")
+	metrics.Degraded.WithLabelValues(cs.Namespace, cs.Name).Set(0)
+	if equality.Semantic.DeepEqual(before, &cs.Status) {
+		return ctrl.Result{}, nil
+	}
+	r.event(cs, corev1.EventTypeNormal, kohenv1alpha1.ReasonSuspended, "syncing suspended")
+	return ctrl.Result{}, r.Status().Update(ctx, cs)
 }
 
 // sync executes the pipeline, mutating cs.Status. It returns a retryable error
