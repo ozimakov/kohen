@@ -1,5 +1,5 @@
 # The config: a directory in a git repository.
-apiVersion: kohen.dev/v1alpha1
+apiVersion: kohen.dev/v1beta1
 kind: ConfigSync
 metadata:
   name: web

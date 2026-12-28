@@ -3,9 +3,9 @@
 What is planned, in order, and why. Behavior is specified in
 [`SPEC.md`](./SPEC.md); shipped changes are in [`CHANGELOG.md`](./CHANGELOG.md).
 
-## 1.2: ready for new users
+## 1.2: ready for new users (done)
 
-1.1 is complete for the case it was built for. These are the questions someone who
+1.1 was complete for the case it was built for. These are the questions someone who
 finds the project today would stop at, so they come before we tell people about it.
 
 1. **"Can I see it work?"** A [quickstart](./docs/quickstart.md) that needs only a
@@ -16,13 +16,13 @@ finds the project today would stop at, so they come before we tell people about 
    shared files, and a file in `path` replaces the shared one. No templating.
 3. **"Do I have to wait for a poll?"** An optional [receiver](./docs/webhooks.md) takes
    push webhooks from GitHub, GitLab and others. Polling stays, so a lost webhook only costs time.
-4. **"Is it still alpha?"** The API has not changed incompatibly since 1.0 and is
-   covered by the 1.x compatibility promise, but is called `v1alpha1`. Serve it as
-   `v1beta1`, with `v1alpha1` still working.
+4. **"Is it still alpha?"** The API is now `v1beta1`, with a
+   [compatibility promise](./docs/upgrade-uninstall.md#product-semver-vs-api-version).
+   `v1alpha1` keeps working in 1.x.
 
-## Later, when someone needs it
+## Next, when someone needs it
 
-Open an [issue](https://github.com/ozimakov/kohen/issues) if one of these stops you:
+From here, what users run into decides. Open an [issue](https://github.com/ozimakov/kohen/issues) if one of these stops you:
 
 - Rotated secrets picked up at once instead of at the next poll
 - A preview of what a change would do before it is merged

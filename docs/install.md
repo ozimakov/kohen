@@ -16,7 +16,7 @@ Watches `ConfigSync` resources in **all** namespaces.
 ```bash
 # From a release (recommended):
 helm install kohen oci://ghcr.io/ozimakov/kohen/charts/kohen \
-  --version 1.1.0 \
+  --version 1.2.0 \
   --namespace kohen-system --create-namespace \
   --wait
 
@@ -92,7 +92,7 @@ Images and charts are signed with [cosign](https://docs.sigstore.dev/) by the re
 workflow, without a long-lived key:
 
 ```bash
-cosign verify ghcr.io/ozimakov/kohen:1.1.0 \
+cosign verify ghcr.io/ozimakov/kohen:1.2.0 \
   --certificate-identity https://github.com/ozimakov/kohen/.github/workflows/release.yml@refs/heads/main \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```

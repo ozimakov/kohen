@@ -293,3 +293,50 @@ func TestSecretSurfaceRolloutOnRotateDefault(t *testing.T) {
 		t.Errorf("ShouldRolloutOnRotate() = false, want true")
 	}
 }
+
+// v1beta1 is the same API under another name: same defaults and validation, and
+// an object written as one version reads as the other.
+func TestV1beta1(t *testing.T) {
+	env := testenv.Start(t)
+	ctx := context.Background()
+	beta := func(name, path string) *unstructured.Unstructured {
+		return &unstructured.Unstructured{Object: map[string]any{
+			"apiVersion": "kohen.dev/v1beta1",
+			"kind":       "ConfigSync",
+			"metadata":   map[string]any{"name": name, "namespace": "default"},
+			"spec": map[string]any{
+				"source":      map[string]any{"url": "https://github.com/acme/config.git"},
+				"path":        path,
+				"basePaths":   []any{"common"},
+				"workloadRef": map[string]any{"kind": "Deployment", "name": "app"},
+			},
+		}}
+	}
+	if err := env.Client.Create(ctx, beta("beta-invalid", "/etc")); err == nil {
+		t.Error("v1beta1 accepted an absolute path")
+	}
+	if err := env.Client.Create(ctx, beta("beta", "app")); err != nil {
+		t.Fatal(err)
+	}
+	key := client.ObjectKey{Namespace: "default", Name: "beta"}
+	var alpha kohenv1alpha1.ConfigSync
+	if err := env.Client.Get(ctx, key, &alpha); err != nil {
+		t.Fatal(err)
+	}
+	if alpha.Spec.Path != "app" || len(alpha.Spec.BasePaths) != 1 || alpha.Spec.Source.Ref != "main" {
+		t.Errorf("read as v1alpha1: %+v", alpha.Spec)
+	}
+
+	// The operator writes status as v1alpha1.
+	alpha.Status.SourceCommit = "abc"
+	if err := env.Client.Status().Update(ctx, &alpha); err != nil {
+		t.Fatal(err)
+	}
+	got := beta("beta", "")
+	if err := env.Client.Get(ctx, key, got); err != nil {
+		t.Fatal(err)
+	}
+	if commit, _, _ := unstructured.NestedString(got.Object, "status", "sourceCommit"); commit != "abc" || got.GetAPIVersion() != "kohen.dev/v1beta1" {
+		t.Errorf("read as %s, sourceCommit = %q", got.GetAPIVersion(), commit)
+	}
+}

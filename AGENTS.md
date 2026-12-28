@@ -8,7 +8,7 @@ as the code.
 
 | Path | What |
 | --- | --- |
-| `api/v1alpha1/` | The `ConfigSync` type and its validation |
+| `api/v1alpha1/` | The `ConfigSync` type and its validation. `hack/crd-versions` serves it as `v1beta1` too |
 | `internal/controller/` | The reconcile loop |
 | `internal/git/` | Fetching, credentials, URL guards |
 | `internal/render/`, `internal/apply/`, `internal/wire/`, `internal/rollout/` | Files → `ConfigMap` → mount → rolling update |

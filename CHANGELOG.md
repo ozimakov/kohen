@@ -6,7 +6,15 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.2.0] — 2026-12-28
+
+New features, compatible with 1.1.0. The CRD changes, so
+[update it](./docs/upgrade-uninstall.md) before the operator.
+
 ### Added
+
+- The API is now `kohen.dev/v1beta1`. `v1alpha1` is the same API and keeps working in
+  every 1.x release
 
 - `spec.basePaths`: config that several apps or environments share. A file in
   `spec.path` replaces the shared one
@@ -145,7 +153,8 @@ First public build.
 - Closed nested-path key separator (`__`); documented poll-bounded rotation
 - Kubernetes floor aligned to **1.28+**; SECURITY supports **1.0.x**
 
-[Unreleased]: https://github.com/ozimakov/kohen/compare/v1.1.0...main
+[Unreleased]: https://github.com/ozimakov/kohen/compare/v1.2.0...main
+[1.2.0]: https://github.com/ozimakov/kohen/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/ozimakov/kohen/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/ozimakov/kohen/compare/1.0.0-rc.1...v1.0.0
 [1.0.0-rc.1]: https://github.com/ozimakov/kohen/releases/tag/1.0.0-rc.1

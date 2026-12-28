@@ -11,7 +11,7 @@ repository. Name a path and a workload, and Kohen turns the files into a `Config
 mounts it, wires the secrets it needs and does one rolling update per change.
 
 ```yaml
-apiVersion: kohen.dev/v1alpha1
+apiVersion: kohen.dev/v1beta1
 kind: ConfigSync
 metadata:
   name: checkout

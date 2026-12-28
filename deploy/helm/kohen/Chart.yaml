@@ -1,18 +1,33 @@
 apiVersion: v2
 name: kohen
-description: |-
-  Kohen — a Kubernetes-native operator that keeps workloads in sync with
-  configuration stored in a git repository (SPEC §7, §16).
+description: >-
+  Operator for config that lives in its own git repository. Mounts a git path into a
+  workload as a ConfigMap and rolls only that workload when it changes.
 type: application
 # Chart version; bump on chart changes.
-version: 1.1.0
+version: 1.2.0
 # App version tracks the operator image tag by default.
-appVersion: "1.1.0"
+appVersion: "1.2.0"
 kubeVersion: ">=1.28.0-0"
-home: https://github.com/ozimakov/kohen
+home: https://kohen.zimakov.net/
+icon: https://kohen.zimakov.net/favicon.svg
 sources:
   - https://github.com/ozimakov/kohen
 keywords:
   - gitops
   - configuration
   - operator
+annotations:
+  artifacthub.io/license: Apache-2.0
+  artifacthub.io/category: integration-delivery
+  artifacthub.io/links: |
+    - name: Quickstart
+      url: https://github.com/ozimakov/kohen/blob/main/docs/quickstart.md
+    - name: Changelog
+      url: https://github.com/ozimakov/kohen/blob/main/CHANGELOG.md
+  artifacthub.io/crds: |
+    - kind: ConfigSync
+      version: v1beta1
+      name: configsyncs.kohen.dev
+      displayName: ConfigSync
+      description: Syncs a path in a git repository to a workload
