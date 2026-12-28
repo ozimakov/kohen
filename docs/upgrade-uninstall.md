@@ -49,9 +49,13 @@ helm show crds "$CHART" --version "$VERSION" | kubectl apply --server-side -f -
 # 2) Operator
 helm upgrade kohen "$CHART" --version "$VERSION" \
   --namespace kohen-system \
-  --reuse-values \
+  --reset-then-reuse-values \
   --wait
 ```
+
+`--reset-then-reuse-values` needs Helm 3.14+. With an older Helm, pass your values
+file with `-f` instead; `--reuse-values` fails when the new chart has values the
+old one lacked.
 
 If the first step reports a field manager conflict, the CRD was installed by
 Helm; add `--force-conflicts`.
@@ -66,7 +70,8 @@ Helm; add `--force-conflicts`.
   `operatorConfig` with [`values.yaml`](../deploy/helm/kohen/values.yaml).
 
 **Verified behavior (A12):** after upgrade, existing syncs converge on new git
-commits without manual intervention. See `TestU3OperatorUpgrade` in
+commits without manual intervention, and upgrading from the previous release
+restarts no workload. See `TestU3OperatorUpgrade` and `TestU3UpgradeFromRelease` in
 [`test/e2e/lifecycle_test.go`](../test/e2e/lifecycle_test.go).
 
 ## Plain manifest upgrade
