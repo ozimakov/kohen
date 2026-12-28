@@ -12,15 +12,19 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/tools/record"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	kohenv1alpha1 "github.com/ozimakov/kohen/api/v1alpha1"
@@ -107,9 +111,13 @@ func (r *ConfigSyncReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 		r.event(&cs, corev1.EventTypeNormal, "SyncNow", "processed force-sync annotation")
 	}
 
+	before := cs.Status.DeepCopy()
 	result, syncErr := r.sync(ctx, &cs)
 
 	recordReconcileResult(&cs)
+	if equality.Semantic.DeepEqual(before, &cs.Status) {
+		return result, syncErr
+	}
 
 	if err := r.Status().Update(ctx, &cs); err != nil {
 		if apierrors.IsConflict(err) {
@@ -290,7 +298,7 @@ func (r *ConfigSyncReconciler) sync(ctx context.Context, cs *kohenv1alpha1.Confi
 
 // prune deletes owned ConfigMaps and ExternalSecrets that are no longer desired.
 func (r *ConfigSyncReconciler) prune(ctx context.Context, cs *kohenv1alpha1.ConfigSync, cmName string, externalSecrets []string) error {
-	err := r.Applier.Prune(ctx, cs, &corev1.ConfigMapList{}, cmName)
+	err := r.Applier.Prune(ctx, cs, configMapList(), cmName)
 	if err == nil {
 		err = r.pruneExternalSecrets(ctx, cs, externalSecrets...)
 	}
@@ -301,6 +309,13 @@ func (r *ConfigSyncReconciler) prune(ctx context.Context, cs *kohenv1alpha1.Conf
 	}
 	metrics.PruneTotal.WithLabelValues("success").Inc()
 	return nil
+}
+
+// configMapList lists ConfigMaps without their contents.
+func configMapList() *metav1.PartialObjectMetadataList {
+	l := &metav1.PartialObjectMetadataList{}
+	l.SetGroupVersionKind(corev1.SchemeGroupVersion.WithKind("ConfigMapList"))
+	return l
 }
 
 // wireOutcome is the result of wiring and stamping the workload.
@@ -370,7 +385,7 @@ func (r *ConfigSyncReconciler) wireAndStamp(ctx context.Context, cs *kohenv1alph
 		// Progress was read before the write, so it describes the old template.
 		progress = rollout.Progress{Reason: kohenv1alpha1.ReasonRollingOut, Message: "waiting for the workload controller to observe the new version"}
 	}
-	out := wireOutcome{wired: true, complete: progress.Complete, settled: progress.Complete}
+	out := wireOutcome{wired: true, complete: progress.Complete, settled: progress.Complete && !progress.Partial}
 
 	if !auto {
 		out.complete = true
@@ -528,7 +543,7 @@ func (r *ConfigSyncReconciler) finalize(ctx context.Context, cs *kohenv1alpha1.C
 		}
 	}
 	// Prune is owner-scoped, so it only removes this sync's own ConfigMaps.
-	if err := r.Applier.Prune(ctx, cs, &corev1.ConfigMapList{}); err != nil {
+	if err := r.Applier.Prune(ctx, cs, configMapList()); err != nil {
 		return ctrl.Result{}, err
 	}
 	r.event(cs, corev1.EventTypeNormal, "Pruned", "removed owned ConfigMaps")
@@ -671,14 +686,22 @@ func (r *ConfigSyncReconciler) SetupWithManager(mgr ctrl.Manager) error {
 			Resolver:  net.DefaultResolver,
 			// Dedup clones by repo+commit across syncs and poll cycles (T10).
 			CacheTTL: git.DefaultFetchCacheTTL,
+			Timeout:  r.Config.GitTimeout.Duration,
 		})
 	}
 	return ctrl.NewControllerManagedBy(mgr).
-		For(&kohenv1alpha1.ConfigSync{}).
-		Owns(&corev1.ConfigMap{}).
-		Watches(&appsv1.Deployment{}, handler.EnqueueRequestsFromMapFunc(r.mapWorkload("Deployment"))).
-		Watches(&appsv1.StatefulSet{}, handler.EnqueueRequestsFromMapFunc(r.mapWorkload("StatefulSet"))).
+		// Ignore our own status writes: reacting to them would defeat the retry
+		// backoff whenever an error message differs between attempts.
+		For(&kohenv1alpha1.ConfigSync{}, builder.WithPredicates(
+			predicate.Or(predicate.GenerationChangedPredicate{}, predicate.AnnotationChangedPredicate{}))).
+		Owns(&corev1.ConfigMap{}, builder.OnlyMetadata).
+		Watches(&appsv1.Deployment{}, handler.EnqueueRequestsFromMapFunc(r.mapWorkload("Deployment")), builder.OnlyMetadata).
+		Watches(&appsv1.StatefulSet{}, handler.EnqueueRequestsFromMapFunc(r.mapWorkload("StatefulSet")), builder.OnlyMetadata).
 		Watches(&corev1.Secret{}, handler.EnqueueRequestsFromMapFunc(r.mapSecret)).
+		WithOptions(controller.Options{
+			MaxConcurrentReconciles: r.Config.MaxConcurrentReconciles,
+			RateLimiter:             retryLimiter(),
+		}).
 		Named("configsync").
 		Complete(r)
 }

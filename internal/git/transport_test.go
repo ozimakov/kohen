@@ -6,8 +6,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // mapResolver maps hostnames to fixed IPs for hermetic SSRF tests.
@@ -123,5 +126,49 @@ func TestHTTPRedirectHonorsAllowList(t *testing.T) {
 	_, err = httpClient(front.URL).Fetch(context.Background(), ref, insecureCred("", ""))
 	if r, _ := ReasonOf(err); r != ReasonSourceNotAllowed {
 		t.Fatalf("reason = %v, want SourceNotAllowed (err %v)", r, err)
+	}
+}
+
+// TestFetchTimeout: a server that accepts and then says nothing must not hold a
+// worker forever, on either transport.
+func TestFetchTimeout(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = l.Close() }()
+	_, port, _ := net.SplitHostPort(l.Addr().String())
+
+	c := NewClient(Options{AllowLoopback: true, Timeout: 300 * time.Millisecond})
+	cred := &Credential{PrivateKey: testRSAKeyPEM(t), InsecureIgnoreHostKey: true, InsecureSkipTLSVerify: true}
+	for _, raw := range []string{"https://127.0.0.1:" + port + "/x.git", "ssh://git@127.0.0.1:" + port + "/x.git"} {
+		start := time.Now()
+		_, err := c.Fetch(context.Background(), Reference{URL: raw}, cred)
+		if r, _ := ReasonOf(err); r != ReasonFetchFailed || !strings.Contains(err.Error(), "did not finish within") {
+			t.Errorf("%s: err = %v, want a FetchFailed timeout", raw, err)
+		}
+		if d := time.Since(start); d > 5*time.Second {
+			t.Errorf("%s: took %s", raw, d)
+		}
+	}
+}
+
+func TestRemoveStaleCheckouts(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	stale, other := filepath.Join(tmp, checkoutPrefix+"123"), filepath.Join(tmp, "other")
+	for _, d := range []string{stale, other} {
+		if err := os.MkdirAll(filepath.Join(d, "sub"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := RemoveStaleCheckouts(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Errorf("stale checkout kept: %v", err)
+	}
+	if _, err := os.Stat(other); err != nil {
+		t.Errorf("unrelated directory removed: %v", err)
 	}
 }

@@ -69,6 +69,8 @@ Useful operator-config values (rendered into the operator `ConfigMap`, `SPEC.md`
 | `operatorConfig.sourceAllowList` | `[]` (all allowed) | Restrict which git hosts/URL-prefixes may be used as sources (`R-AUTH.3`). |
 | `operatorConfig.maxDegradedDuration` | `15m` | How long to serve last-good before surfacing `MaxDegradedExceeded`. |
 | `operatorConfig.allowInsecureGitTLS` | `false` | Permit per-source `insecure-skip-tls-verify` (test/self-signed servers only). |
+| `operatorConfig.maxConcurrentReconciles` | `5` | `ConfigSync`s processed at once. |
+| `operatorConfig.gitTimeout` | `2m` | Limit for a single git fetch. |
 
 > **Security note.** Leave `allowInsecureGitTLS=false` in production. Setting an
 > explicit `sourceAllowList` is strongly recommended so a compromised namespace

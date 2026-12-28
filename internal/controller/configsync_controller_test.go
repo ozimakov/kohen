@@ -140,6 +140,13 @@ func condStatus(cs *kohenv1alpha1.ConfigSync, condType string) metav1.ConditionS
 	return c.Status
 }
 
+func conditionReasonOf(cs *kohenv1alpha1.ConfigSync, condType string) string {
+	if c := meta.FindStatusCondition(cs.Status.Conditions, condType); c != nil {
+		return c.Reason
+	}
+	return ""
+}
+
 func TestPipelineHappyPathAuto(t *testing.T) {
 	env := testenv.Start(t)
 	ctx := context.Background()

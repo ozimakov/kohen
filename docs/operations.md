@@ -89,10 +89,19 @@ Default chart requests/limits (single replica):
 | Memory | `64Mi` | `256Mi` |
 
 Scale envelope (NFR3): **hundreds** of `ConfigSync`es per operator instance is
-the design target. Secret informers are label-restricted to git credentials to
-keep memory bounded; secret rotation for referenced Secrets is poll-bounded
+the design target. Memory stays bounded because ConfigMaps and workloads are
+watched as metadata only, and Secret informers are restricted to labeled git
+credentials; secret rotation for referenced Secrets is poll-bounded
 (≤ `sync.interval`). Size the operator up if you run many syncs with large
 rendered ConfigMaps or frequent git fetches.
+
+| `operatorConfig` | Default | Raise it when |
+| --- | --- | --- |
+| `maxConcurrentReconciles` | `5` | Syncs lag although the operator is idle (`workqueue_depth{name="configsync"}` stays above 0) |
+| `gitTimeout` | `2m` | `Fetched=False` reports that git did not finish in time on a large repository |
+
+A failing sync is retried after 1s, then with doubling delays up to 5 minutes.
+Set `kohen.dev/sync-now` to retry at once.
 
 ## Troubleshooting
 
