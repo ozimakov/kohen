@@ -194,9 +194,10 @@ func (r *ConfigSyncReconciler) sync(ctx context.Context, cs *kohenv1alpha1.Confi
 	// Fetch (never prune on failure — keep last-good).
 	fetchStart := time.Now()
 	res, err := r.Fetcher.Fetch(ctx, git.Reference{
-		URL:  cs.Spec.Source.URL,
-		Ref:  cs.Spec.Source.Ref,
-		Path: cs.Spec.Path,
+		URL:       cs.Spec.Source.URL,
+		Ref:       cs.Spec.Source.Ref,
+		Path:      cs.Spec.Path,
+		BasePaths: cs.Spec.BasePaths,
 	}, cred)
 	releaseSlot()
 	metrics.FetchDuration.Observe(time.Since(fetchStart).Seconds())

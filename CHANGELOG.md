@@ -6,6 +6,14 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `spec.basePaths`: config that several apps or environments share. A file in
+  `spec.path` replaces the shared one
+- A [quickstart](./docs/quickstart.md) that needs only a cluster, a
+  [comparison](./docs/comparison.md) with other tools and how to
+  [verify a release](./docs/install.md#verify-a-release)
+
 ## [1.1.0] — 2026-12-28
 
 New features, compatible with 1.0.0. The CRD changes, so

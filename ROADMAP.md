@@ -12,8 +12,8 @@ finds the project today would stop at, so they come before we tell people about 
    cluster and that CI runs, a [comparison](./docs/comparison.md) with the usual tools,
    and a project page that shows the thing instead of describing it.
 2. **"Where do I put config that all environments share?"** One `path` means copying
-   common files into every environment. A `ConfigSync` should take a list of paths, where
-   a file in a later one replaces the same file in an earlier one. No templating.
+   common files into every environment. [`basePaths`](./docs/reference.md#shared-config) adds
+   shared files, and a file in `path` replaces the shared one. No templating.
 3. **"Do I have to wait for a poll?"** Optional push webhooks from GitHub, GitLab and
    others, off by default. Polling stays, so a lost webhook only costs time.
 4. **"Is it still alpha?"** The API has not changed incompatibly since 1.0 and is

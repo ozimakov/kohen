@@ -10,6 +10,7 @@ Every feature currently shipped.
 | `source.ref` | string | `main` | Branch, tag, or commit SHA. Branch = moving; tag/commit = immutable pin (use to roll back). |
 | `source.authSecretRef.name` | string | — | Name of a git-credential `Secret` in the same namespace (see [authentication](#private-repository-authentication)). |
 | `path` | string (required) | — | Repository-relative path whose files are rendered. Must not start with `/` or contain `..`. |
+| `basePaths` | list (max 8) | — | Paths with config that several apps or environments share. See [shared config](#shared-config). |
 | `workloadRef.kind` | `Deployment` \| `StatefulSet` \| `DaemonSet` | — | Target workload kind. |
 | `workloadRef.name` | string (required) | — | Target workload name (same namespace). |
 | `configMap.name` | string | `<workloadRef.name>-config` | Name of the rendered `ConfigMap`. |
@@ -25,6 +26,30 @@ Every feature currently shipped.
 The rendered file tree maps to `ConfigMap` keys; `/` in a nested file name maps
 to `__` in the key. Rendering fails closed if the result exceeds the ~1 MiB
 `ConfigMap` limit (`Rendered=False/Oversize`).
+
+## Shared config
+
+`basePaths` adds files from other paths of the same repository, so that common config
+does not have to be copied into every environment:
+
+```yaml
+spec:
+  basePaths:
+    - common                     # everyone
+    - services/checkout/common   # every environment of checkout
+  path: services/checkout/prod
+```
+
+The workload gets the files of all three. If the same file is in several, the last one
+wins, and `path` comes after all `basePaths`. Kohen replaces whole files and never merges
+their contents; an app that reads several files in order can do that itself. An
+`ExternalSecret` or `SealedSecret` in a base path is applied like one in `path`.
+
+A change to a shared file rolls every workload that gets it. A file that `path` replaces
+does not count.
+
+A base path cannot contain `path` or lie within it, so keep shared files in a sibling
+directory.
 
 ## Secret references
 

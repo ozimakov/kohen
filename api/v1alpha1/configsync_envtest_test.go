@@ -82,6 +82,15 @@ func TestConfigSyncValidation(t *testing.T) {
 		{"missing path", func(cs *kohenv1alpha1.ConfigSync) { cs.Spec.Path = "" }},
 		{"absolute path", func(cs *kohenv1alpha1.ConfigSync) { cs.Spec.Path = "/etc/passwd" }},
 		{"traversal path", func(cs *kohenv1alpha1.ConfigSync) { cs.Spec.Path = "a/../../b" }},
+		{"absolute base path", func(cs *kohenv1alpha1.ConfigSync) { cs.Spec.BasePaths = []string{"/etc"} }},
+		{"traversal base path", func(cs *kohenv1alpha1.ConfigSync) { cs.Spec.BasePaths = []string{"a/../../b"} }},
+		{"base path equal to path", func(cs *kohenv1alpha1.ConfigSync) { cs.Spec.BasePaths = []string{cs.Spec.Path} }},
+		{"base path above path", func(cs *kohenv1alpha1.ConfigSync) {
+			cs.Spec.Path, cs.Spec.BasePaths = "app/prod", []string{"common", "app"}
+		}},
+		{"base path below path", func(cs *kohenv1alpha1.ConfigSync) {
+			cs.Spec.Path, cs.Spec.BasePaths = "app", []string{"app/common"}
+		}},
 		{"bad workload kind", func(cs *kohenv1alpha1.ConfigSync) { cs.Spec.WorkloadRef.Kind = "CronJob" }},
 		{"bad rollout", func(cs *kohenv1alpha1.ConfigSync) { cs.Spec.Rollout = "sometimes" }},
 	}
@@ -101,6 +110,7 @@ func TestConfigSyncValidAccepted(t *testing.T) {
 	env := testenv.Start(t)
 	ctx := context.Background()
 	cs := validConfigSync("valid", "default")
+	cs.Spec.Path, cs.Spec.BasePaths = "app/prod", []string{"app/production", "app/common"}
 	if err := env.Client.Create(ctx, cs); err != nil {
 		t.Fatalf("valid ConfigSync rejected: %v", err)
 	}

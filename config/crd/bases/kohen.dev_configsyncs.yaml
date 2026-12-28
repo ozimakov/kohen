@@ -68,6 +68,20 @@ spec:
               SecretSurface) so the rules can compile without naming the reserved `as`
               field.
             properties:
+              basePaths:
+                description: |-
+                  BasePaths are repository-relative paths whose files are rendered too, for
+                  config that several apps or environments share. A file in path replaces
+                  the file with the same name in a base path, and a later base path replaces
+                  an earlier one. Files are replaced whole, never merged. No base path may
+                  contain path or lie within it.
+                items:
+                  maxLength: 512
+                  minLength: 1
+                  type: string
+                maxItems: 8
+                type: array
+                x-kubernetes-list-type: set
               configMap:
                 description: ConfigMap configures the target ConfigMap.
                 properties:
@@ -286,6 +300,12 @@ spec:
             x-kubernetes-validations:
             - message: path must be a repository-relative path without '..' segments
               rule: '!self.path.startsWith(''/'') && !self.path.contains(''..'')'
+            - message: basePaths must be repository-relative paths without '..' segments
+              rule: '!has(self.basePaths) || self.basePaths.all(b, !b.startsWith(''/'')
+                && !b.contains(''..''))'
+            - message: a base path must not contain path or lie within it
+              rule: '!has(self.basePaths) || self.basePaths.all(b, !(self.path + ''/'').startsWith(b
+                + ''/'') && !(b + ''/'').startsWith(self.path + ''/''))'
             - message: 'env-surfaced secretRefs require a rollout; remove rollout:
                 none or use surface.as=file (SPEC §9.1)'
               rule: self.rollout != 'none' || !has(self.secretRefs) || self.secretRefs.all(r,

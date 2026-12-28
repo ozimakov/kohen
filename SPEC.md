@@ -699,6 +699,7 @@ spec:
     ref: main                            # branch | tag | commit SHA (pin = rollback/UC6)
     authSecretRef: { name: kohen-git-creds }   # optional; Secret labeled kohen.dev/git-credential
   path: services/checkout/prod
+  basePaths: [common, services/checkout/common]   # optional; shared config (R11.6)
   workloadRef:
     kind: Deployment                     # Deployment | StatefulSet | DaemonSet (RollingUpdate only)
     name: checkout
@@ -773,6 +774,11 @@ chars. The CRD shortName is `cs` (category `kohen`).
 - **R11.5** With `spec.suspend: true` Kohen MUST NOT fetch, apply, prune, wire or
   stamp, and reports `Ready=Unknown/Suspended`. A suspended sync still holds its
   workload (R-SINGLETON) and still cleans up on deletion (R11.3).
+- **R11.6** `spec.basePaths` (max 8) are rendered together with `spec.path`, from the
+  same commit, as one tree. A file replaces the file or directory at the same relative
+  path in an earlier entry; `spec.path` is last. Files are never merged. A missing base
+  path fails the fetch (`PathNotFound`). The config version covers the combined tree,
+  so a commit restarts a workload only if it changes a file the workload gets.
 
 ### 11.4 Conditions contract
 

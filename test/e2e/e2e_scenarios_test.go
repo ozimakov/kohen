@@ -223,6 +223,57 @@ func TestU1Rollback(t *testing.T) {
 	})
 }
 
+// TestU1BasePaths checks that shared config is combined with the app's own, and
+// that a change to it reaches the app.
+func TestU1BasePaths(t *testing.T) {
+	ctx := context.Background()
+	c := newClient(t)
+	ns := "kohen-e2e-basepaths"
+
+	setupNamespace(t, c, ns)
+	deployGitServer(t, c, ns, "gitserver", nil)
+	deployDeployment(t, c, ns, "app")
+	createCredentialSecret(t, c, ns, "git-creds", insecureTLSSecret())
+	commitFile(t, ns, "gitserver", 18454, "common/log.yaml", "level: info\n")
+	commitFile(t, ns, "gitserver", 18454, "common/limits.yaml", "max: 1\n")
+	commitFile(t, ns, "gitserver", 18454, "app/limits.yaml", "max: 9\n")
+
+	cs := &kohenv1alpha1.ConfigSync{
+		ObjectMeta: metav1.ObjectMeta{Name: "bp-sync", Namespace: ns},
+		Spec: kohenv1alpha1.ConfigSyncSpec{
+			Source: kohenv1alpha1.GitSource{
+				URL:           gitURL(ns, "gitserver"),
+				AuthSecretRef: &kohenv1alpha1.LocalObjectReference{Name: "git-creds"},
+			},
+			Path:        "app",
+			BasePaths:   []string{"common"},
+			WorkloadRef: kohenv1alpha1.WorkloadReference{Kind: "Deployment", Name: "app"},
+			Sync:        kohenv1alpha1.SyncSpec{Interval: metav1.Duration{Duration: 5 * time.Second}},
+		},
+	}
+	if err := c.Create(ctx, cs); err != nil {
+		t.Fatalf("create configsync: %v", err)
+	}
+	configSyncReady(t, c, client.ObjectKeyFromObject(cs), 120*time.Second)
+
+	rendered := func(log string) {
+		t.Helper()
+		eventually(t, 60*time.Second, "combined config", func() error {
+			cm := &corev1.ConfigMap{}
+			if err := c.Get(ctx, client.ObjectKey{Namespace: ns, Name: "app-config"}, cm); err != nil {
+				return err
+			}
+			if cm.Data["limits.yaml"] != "max: 9\n" || cm.Data["log.yaml"] != log {
+				return fmt.Errorf("data = %q", cm.Data)
+			}
+			return nil
+		})
+	}
+	rendered("level: info\n")
+	commitFile(t, ns, "gitserver", 18454, "common/log.yaml", "level: debug\n")
+	rendered("level: debug\n")
+}
+
 // TestU1GitOutage is scenario 6: a git outage degrades the ConfigSync while the
 // workload stays healthy on last-good config; recovery auto-heals it.
 func TestU1GitOutage(t *testing.T) {
