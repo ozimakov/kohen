@@ -13,6 +13,10 @@ adheres to [Semantic Versioning](https://semver.org/).
   reason of the `Ready` condition
 - `ca.crt` in the git credential Secret trusts a private CA for HTTPS, so
   self-hosted git no longer needs `insecure-skip-tls-verify`
+- Helm chart: `ServiceMonitor`, `PodDisruptionBudget`, `NetworkPolicy` (all off by
+  default), `extraEnv`, and a size limit for the checkout volume
+  (`tmpVolume.sizeLimit`, 2Gi)
+- Helm chart: `values.schema.json` rejects misspelled or malformed values
 
 ## [1.0.0] — 2026-12-28
 

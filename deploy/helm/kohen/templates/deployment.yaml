@@ -52,6 +52,9 @@ spec:
             - name: WATCH_NAMESPACE
               value: {{ .Release.Namespace | quote }}
             {{- end }}
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
           ports:
             - name: metrics
               containerPort: 8080
@@ -89,7 +92,12 @@ spec:
           configMap:
             name: {{ include "kohen.fullname" . }}-config
         - name: tmp
+          {{- if .Values.tmpVolume.sizeLimit }}
+          emptyDir:
+            sizeLimit: {{ .Values.tmpVolume.sizeLimit }}
+          {{- else }}
           emptyDir: {}
+          {{- end }}
         {{- with .Values.extraVolumes }}
         {{- toYaml . | nindent 8 }}
         {{- end }}

@@ -238,6 +238,11 @@ Install-time values (see [`deploy/helm/kohen/values.yaml`](./deploy/helm/kohen/v
 | `operatorConfig.maxConcurrentReconciles` | `10` | `ConfigSync`s processed at once. One git host can use half of them. |
 | `operatorConfig.gitTimeout` | `2m` | Limit for a single git fetch. |
 | `metrics.service.enabled` / `.port` | `true` / `8080` | Prometheus metrics endpoint. |
+| `metrics.serviceMonitor.enabled` | `false` | Create a `ServiceMonitor` (Prometheus Operator). |
+| `podDisruptionBudget.enabled` | `false` | Create a `PodDisruptionBudget`; use with `replicaCount` > 1. |
+| `networkPolicy.enabled` / `.egressPorts` | `false` / `[443, 6443, 22]` | Restrict the operator to DNS and these ports. |
+| `tmpVolume.sizeLimit` | `2Gi` | Disk limit for git checkouts. |
+| `extraEnv` | `[]` | Extra environment variables, e.g. `HTTPS_PROXY`. |
 | `resources`, `podSecurityContext`, `securityContext` | hardened | Non-root, read-only rootfs, dropped caps, seccomp `RuntimeDefault`. |
 
 Regardless of the allow-list, Kohen always blocks source hosts that resolve to

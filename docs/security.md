@@ -41,6 +41,16 @@ helm install kohen deploy/helm/kohen \
 The operator pod runs **non-root** with a **read-only root filesystem**
 (distroless image, UID 65532). Conformance tests assert this posture (A9).
 
+## Network policy
+
+`networkPolicy.enabled=true` limits the operator to DNS and TCP
+`networkPolicy.egressPorts` (default 443, 6443 and 22), and incoming traffic to
+the metrics port. Add the port of your git server, API server, or egress proxy if
+it is not among them. The CNI has to enforce `NetworkPolicy`.
+
+To reach git through a proxy, set `HTTPS_PROXY` and `NO_PROXY` in `extraEnv`;
+`NO_PROXY` must cover the API server.
+
 ## Allow-lists (R-AUTH.3 / R-AUTH.4)
 
 ### Git source allow-list
