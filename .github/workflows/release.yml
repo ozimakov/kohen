@@ -197,7 +197,6 @@ jobs:
             "oci://${{ env.IMAGE }}/charts"
 
       - name: Install cosign
-        if: needs.plan.outputs.dry_run != 'true'
         uses: sigstore/cosign-installer@v4.1.4 # publishes no moving major tag
 
       - name: Sign image (keyless, by digest)
@@ -220,6 +219,19 @@ jobs:
         run: |
           set -euo pipefail
           cosign sign --yes "${{ env.IMAGE }}/charts/kohen:${{ needs.plan.outputs.version }}"
+
+      # The command from docs/install.md. A dry run checks the current release.
+      - name: Verify the signatures
+        env:
+          VERSION: ${{ needs.plan.outputs.dry_run == 'true' && 'latest' || needs.plan.outputs.version }}
+        run: |
+          refs=("${IMAGE}:${VERSION}")
+          if [ "$VERSION" != latest ]; then refs+=("${IMAGE}/charts/kohen:${VERSION}"); fi
+          for ref in "${refs[@]}"; do
+            cosign verify "$ref" \
+              --certificate-identity https://github.com/ozimakov/kohen/.github/workflows/release.yml@refs/heads/main \
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
+          done
 
       # Last, so that a GitHub Release always points to artifacts that exist.
       - name: Create or complete the GitHub Release

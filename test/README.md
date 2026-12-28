@@ -36,6 +36,7 @@ unit and integration tests live next to the code they cover.
 
 | Make target | Suite |
 | --- | --- |
+| `scripts/quickstart-test.sh` | The steps of [`docs/quickstart.md`](../docs/quickstart.md) |
 | `make e2e` | Config sync & rollout |
 | `make e2e-secrets` | Secret integration (requires ESO) |
 | `make e2e-security` | Pod/RBAC conformance (A9) |

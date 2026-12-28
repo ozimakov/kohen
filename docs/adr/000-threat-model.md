@@ -65,7 +65,7 @@ read referenced Secrets/ExternalSecrets; write owned ConfigMaps/ExternalSecrets;
 - [ ] No secret values in logs, events, status, or metrics (R8.3)
 - [ ] New network fetches enforce R-AUTH.7 URL guards
 - [ ] New object writes use SSA field manager `kohen` with ownership labels
-- [ ] New user-visible fields documented in README Getting Started + Advanced
+- [ ] New user-visible fields documented in `docs/reference.md`
 - [ ] Abuse-case or leak tests updated when touching reconcile/logging
 
 ## Consequences

@@ -1,0 +1,24 @@
+# The app: a plain nginx Deployment that knows nothing about Kohen.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kohen-demo
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  namespace: kohen-demo
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app: web}
+  template:
+    metadata:
+      labels: {app: web}
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:stable-alpine
+          readinessProbe:
+            httpGet: {path: /, port: 80}

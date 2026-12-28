@@ -3,8 +3,36 @@
 What is planned, in order, and why. Behavior is specified in
 [`SPEC.md`](./SPEC.md); shipped changes are in [`CHANGELOG.md`](./CHANGELOG.md).
 
-## Next
+## 1.2: ready for new users
 
-Nothing is scheduled. Candidates, waiting for someone who needs them (open an
-issue): git webhooks instead of polling, overlays, multi-tenant policy, API
-promotion to `v1`. SPEC §19 has the full backlog.
+1.1 is complete for the case it was built for. These are the questions someone who
+finds the project today would stop at, so they come before we tell people about it.
+
+1. **"Can I see it work?"** A [quickstart](./docs/quickstart.md) that needs only a
+   cluster and that CI runs, a [comparison](./docs/comparison.md) with the usual tools,
+   and a project page that shows the thing instead of describing it.
+2. **"Where do I put config that all environments share?"** One `path` means copying
+   common files into every environment. A `ConfigSync` should take a list of paths, where
+   a file in a later one replaces the same file in an earlier one. No templating.
+3. **"Do I have to wait for a poll?"** Optional push webhooks from GitHub, GitLab and
+   others, off by default. Polling stays, so a lost webhook only costs time.
+4. **"Is it still alpha?"** The API has not changed incompatibly since 1.0 and is
+   covered by the 1.x compatibility promise, but is called `v1alpha1`. Serve it as
+   `v1beta1`, with `v1alpha1` still working.
+
+## Later, when someone needs it
+
+Open an [issue](https://github.com/ozimakov/kohen/issues) if one of these stops you:
+
+- Rotated secrets picked up at once instead of at the next poll
+- A preview of what a change would do before it is merged
+- Verification of signed commits
+- Policy for clusters shared by teams that do not trust each other
+- Progressive rollouts (Argo Rollouts)
+
+SPEC §19 has the full backlog.
+
+## Not planned
+
+Templating, storing secrets, deploying applications, and config larger than a
+`ConfigMap`. Other tools do these well; see the [comparison](./docs/comparison.md).

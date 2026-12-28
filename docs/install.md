@@ -86,6 +86,20 @@ kubectl -n kohen-system get pods
 CRDs are installed automatically by Helm (`crds/` in the chart) or included in
 the plain manifest bundle. They are cluster-scoped.
 
+## Verify a release
+
+Images and charts are signed with [cosign](https://docs.sigstore.dev/) by the release
+workflow, without a long-lived key:
+
+```bash
+cosign verify ghcr.io/ozimakov/kohen:1.1.0 \
+  --certificate-identity https://github.com/ozimakov/kohen/.github/workflows/release.yml@refs/heads/main \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+The chart is at `ghcr.io/ozimakov/kohen/charts/kohen`, with the same version. Images also
+carry an SBOM and build provenance.
+
 ## Next steps
 
 Follow the [Getting Started runbook](./getting-started-and-gitops.md) to create

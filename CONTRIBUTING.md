@@ -1,7 +1,8 @@
 # Contributing to Kohen
 
 Thanks for contributing. Behavioral requirements live in [`SPEC.md`](./SPEC.md);
-start with the [README](./README.md) for usage docs.
+start with the [README](./README.md) for usage docs. Notes for coding agents
+are in [`AGENTS.md`](./AGENTS.md).
 
 ## Development setup
 
@@ -22,8 +23,8 @@ See [`test/README.md`](./test/README.md) for how tests are organized.
 
 1. Keep changes focused; prefer one concern per PR.
 2. Ship tests with behavior changes.
-3. Update docs when adding user-visible fields (README Getting Started +
-   Advanced reference, plus relevant `docs/` pages).
+3. Update docs when adding user-visible fields ([`docs/reference.md`](./docs/reference.md), plus
+   the relevant `docs/` pages).
 4. Run `make verify` before pushing.
 
 ## Security review checklist
