@@ -15,7 +15,6 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/tools/record"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -28,7 +27,6 @@ import (
 	"github.com/ozimakov/kohen/internal/apply"
 	"github.com/ozimakov/kohen/internal/config"
 	"github.com/ozimakov/kohen/internal/git"
-	"github.com/ozimakov/kohen/internal/manifest"
 	"github.com/ozimakov/kohen/internal/metrics"
 	"github.com/ozimakov/kohen/internal/redact"
 	"github.com/ozimakov/kohen/internal/render"
@@ -132,7 +130,9 @@ func (r *ConfigSyncReconciler) sync(ctx context.Context, cs *kohenv1alpha1.Confi
 	steady := ctrl.Result{RequeueAfter: cs.Spec.SyncInterval()}
 
 	// R-SINGLETON: at most one ConfigSync per workload.
-	if other, conflict := r.singletonConflict(ctx, cs); conflict {
+	if other, err := r.singletonConflict(ctx, cs); err != nil {
+		return ctrl.Result{}, fmt.Errorf("checking for another ConfigSync on the workload: %w", err)
+	} else if other != "" {
 		msg := fmt.Sprintf("workload %s/%s is already targeted by ConfigSync %q",
 			cs.Spec.WorkloadRef.Kind, cs.Spec.WorkloadRef.Name, other)
 		setCondition(cs, kohenv1alpha1.ConditionWorkloadWired, metav1.ConditionFalse, kohenv1alpha1.ReasonSingletonViolation, msg)
@@ -189,7 +189,7 @@ func (r *ConfigSyncReconciler) sync(ctx context.Context, cs *kohenv1alpha1.Confi
 	setCondition(cs, kohenv1alpha1.ConditionRendered, metav1.ConditionTrue, kohenv1alpha1.ReasonSynced,
 		fmt.Sprintf("rendered %d keys (%d bytes)", len(rendered.Data)+len(rendered.BinaryData), rendered.TotalBytes))
 
-	// Apply the ConfigMap (fully owned, SSA) and prune stale owned ConfigMaps.
+	// Apply the ConfigMap (fully owned, SSA).
 	cmName := cs.Spec.ConfigMapName()
 	if err := r.Applier.Apply(ctx, cs, buildConfigMap(cs, cmName, rendered)); err != nil {
 		reason := applyConditionReason(err)
@@ -202,27 +202,21 @@ func (r *ConfigSyncReconciler) sync(ctx context.Context, cs *kohenv1alpha1.Confi
 		return ctrl.Result{}, err
 	}
 	metrics.ApplyTotal.WithLabelValues("success").Inc()
-	if err := r.Applier.Prune(ctx, cs, &corev1.ConfigMapList{}, cmName); err != nil {
-		metrics.PruneTotal.WithLabelValues("error").Inc()
-		r.setReady(cs, metav1.ConditionFalse, kohenv1alpha1.ReasonDegraded, r.redactMsg(err.Error()))
-		r.event(cs, corev1.EventTypeWarning, "PruneFailed", err.Error())
-		return ctrl.Result{}, err
-	}
-	metrics.PruneTotal.WithLabelValues("success").Inc()
 	// Success apply/prune are continuous every reconcile; surface them via
 	// metrics + conditions. Events fire on failures, stamps/rollouts, secret
 	// resolution transitions, and finalizer cleanup (R13.4) to avoid spam.
 
-	// Apply-if-present secret manifests (ExternalSecrets) from git, owned +
-	// pruned and subject to the guard rails (§8.2, R8.8, R-AUTH.4). This
+	// Apply-if-present secret manifests (ExternalSecrets) from git, owned and
+	// subject to the guard rails (§8.2, R8.8, R-AUTH.4). This
 	// precedes resolution so the ESO backend can observe applied objects; a
 	// guard-rail violation fails closed.
-	if out := r.applyManifests(ctx, cs, res.Dir); !out.ok {
+	manifests := r.applyManifests(ctx, cs, res.Dir)
+	if !manifests.ok {
 		r.setReady(cs, metav1.ConditionFalse, kohenv1alpha1.ReasonDegraded, "secret manifest apply failed, serving last-good")
-		if out.terminal {
+		if manifests.terminal {
 			return steady, nil // terminal until the user fixes the manifest/guard violation
 		}
-		return ctrl.Result{}, out.err
+		return ctrl.Result{}, manifests.err
 	}
 
 	// Resolve secret references (§8). Secrets gate advancing to the new config
@@ -231,7 +225,7 @@ func (r *ConfigSyncReconciler) sync(ctx context.Context, cs *kohenv1alpha1.Confi
 	// maxDegradedDuration (R8.11).
 	now := time.Now()
 	priorSecretsReason := conditionReason(cs, kohenv1alpha1.ConditionSecretsReady)
-	decision := r.resolveSecrets(ctx, cs, now)
+	decision, backing := r.resolveSecrets(ctx, cs, now)
 	newSecretsReason := conditionReason(cs, kohenv1alpha1.ConditionSecretsReady)
 	if newSecretsReason != priorSecretsReason {
 		// R13.4: emit an event on every SecretsReady reason transition.
@@ -258,91 +252,133 @@ func (r *ConfigSyncReconciler) sync(ctx context.Context, cs *kohenv1alpha1.Confi
 	// R8.5); file-surfaced rotation does not.
 	desired := rollout.Version(res.Commit, rollout.ContentHash(rendered.Data, rendered.BinaryData), decision.EnvTokens)
 	cs.Status.ConfigVersion = desired
-	rolloutComplete := r.wireAndStamp(ctx, cs, cmName, desired)
+	files, envs := secretSurfaces(cs, backing)
+	outcome := r.wireAndStamp(ctx, cs, desired, wire.Spec{
+		ConfigMap:   cmName,
+		SecretFiles: files,
+		SecretEnv:   envs,
+	})
 	metrics.SetConfigVersion(cs.Namespace, cs.Name, cs.Status.ConfigVersion)
 
 	// Only once the workload is actually wired for this version do the resolved
 	// references count as established (R8.9): a resolution that never reached
 	// the workload must still fail closed on a later outage.
-	if workloadWired(cs) {
+	if outcome.wired {
 		markSecretsEstablished(cs)
+		if err := r.releasePreviousWorkload(ctx, cs); err != nil {
+			r.setReady(cs, metav1.ConditionFalse, kohenv1alpha1.ReasonDegraded, r.redactMsg("unwiring the previous workload: "+err.Error()))
+			return ctrl.Result{}, err
+		}
+	}
+
+	// Prune only once every pod runs the new wiring: until then pods of the
+	// previous version still mount the objects being replaced (R8.8, R-SAFE).
+	if outcome.settled {
+		if err := r.prune(ctx, cs, cmName, manifests.applied); err != nil {
+			r.setReady(cs, metav1.ConditionFalse, kohenv1alpha1.ReasonDegraded, r.redactMsg(err.Error()))
+			return ctrl.Result{}, err
+		}
 	}
 
 	// Overall readiness.
 	r.computeReady(cs)
-	if !rolloutComplete && workloadWired(cs) {
+	if outcome.wired && !outcome.complete {
 		return ctrl.Result{RequeueAfter: progressingRequeue}, nil
 	}
 	return steady, nil
 }
 
-// wireAndStamp wires the workload and stamps the version per rollout mode,
-// setting WorkloadWired and RolloutComplete. Returns whether the rollout is
-// complete. Object sync continues even when the workload cannot be wired.
+// prune deletes owned ConfigMaps and ExternalSecrets that are no longer desired.
+func (r *ConfigSyncReconciler) prune(ctx context.Context, cs *kohenv1alpha1.ConfigSync, cmName string, externalSecrets []string) error {
+	err := r.Applier.Prune(ctx, cs, &corev1.ConfigMapList{}, cmName)
+	if err == nil {
+		err = r.pruneExternalSecrets(ctx, cs, externalSecrets...)
+	}
+	if err != nil {
+		metrics.PruneTotal.WithLabelValues("error").Inc()
+		r.event(cs, corev1.EventTypeWarning, "PruneFailed", err.Error())
+		return err
+	}
+	metrics.PruneTotal.WithLabelValues("success").Inc()
+	return nil
+}
+
+// wireOutcome is the result of wiring and stamping the workload.
+type wireOutcome struct {
+	// wired: the workload carries the desired wiring and stamp.
+	wired bool
+	// complete: nothing is left to wait for in the sync's rollout mode.
+	complete bool
+	// settled: every pod already runs the desired wiring, in either mode.
+	settled bool
+}
+
+// wireAndStamp converges the workload onto spec and stamps the version per
+// rollout mode, setting WorkloadWired and RolloutComplete. Object sync continues
+// even when the workload cannot be wired.
 //
 // The stamped version is kept when it already identifies the same config and
-// secrets as desired (rollout.Effective); status.configVersion follows it.
-//
-// When the desired version already matches the stamp, this function performs
-// **no workload write** (R-ROLLOUT.2, T3, A3): rollout:auto skips Wire entirely;
-// rollout:none still wires mounts (no pod-template stamp) but skips StampNoRestart
-// when the object annotation already matches.
-func (r *ConfigSyncReconciler) wireAndStamp(ctx context.Context, cs *kohenv1alpha1.ConfigSync, cmName, desired string) bool {
-	kind := cs.Spec.WorkloadRef.Kind
-	ns := cs.Namespace
-	name := cs.Spec.WorkloadRef.Name
-
-	// Existence + strategy support (R-ROLLOUT.5). Strategy guards only apply when
-	// the rollout is pod-template driven; rollout: none never triggers a restart,
-	// so OnDelete/Recreate workloads are acceptable there.
-	podTemplateRollout := cs.Spec.Rollout != kohenv1alpha1.RolloutNone
-	currentStamp, reason, msg, ok := r.inspectWorkload(ctx, kind, ns, name, podTemplateRollout)
-	if !ok {
-		setCondition(cs, kohenv1alpha1.ConditionWorkloadWired, metav1.ConditionFalse, reason, r.redactMsg(msg))
-		cs.Status.RolloutInProgress = false
-		metrics.WireErrors.WithLabelValues(knownWireReason(reason)).Inc()
-		r.event(cs, corev1.EventTypeWarning, reason, msg)
-		return false
+// secrets as desired (rollout.Effective); status.configVersion follows it. When
+// the workload already carries exactly the desired wiring and version there is
+// **no workload write** (R-ROLLOUT.2, T3, A3).
+func (r *ConfigSyncReconciler) wireAndStamp(ctx context.Context, cs *kohenv1alpha1.ConfigSync, desired string, spec wire.Spec) wireOutcome {
+	auto := cs.Spec.Rollout != kohenv1alpha1.RolloutNone
+	spec.Kind, spec.Name, spec.Namespace = cs.Spec.WorkloadRef.Kind, cs.Spec.WorkloadRef.Name, cs.Namespace
+	spec.Container = cs.Spec.Wiring.Container
+	spec.MountPath = cs.Spec.Wiring.MountPath
+	if spec.MountPath == "" {
+		spec.MountPath = "/etc/kohen/config"
 	}
 
-	mountPath := cs.Spec.Wiring.MountPath
-	if mountPath == "" {
-		mountPath = "/etc/kohen/config"
+	live, err := r.Wirer.Get(ctx, spec.Kind, spec.Namespace, spec.Name)
+	if err != nil {
+		return r.wiringFailed(cs, wireConditionReason(err), err.Error())
 	}
-	files, envs := secretSurfaces(cs)
-	spec := wire.Spec{
-		Kind: kind, Name: name, Namespace: ns,
-		Container:   cs.Spec.Wiring.Container,
-		MountPath:   mountPath,
-		ConfigMap:   cmName,
-		SecretFiles: files,
-		SecretEnv:   envs,
+	state, err := inspectWorkload(spec.Kind, live)
+	if err != nil {
+		return r.wiringFailed(cs, kohenv1alpha1.ReasonDegraded, err.Error())
+	}
+	// Strategy guards apply only when the rollout is pod-template driven
+	// (R-ROLLOUT.5); rollout: none never triggers a restart on a config change.
+	if auto && state.unsupported != "" {
+		return r.wiringFailed(cs, kohenv1alpha1.ReasonUnsupportedStrategy, state.unsupported)
 	}
 
-	if cs.Spec.Rollout == kohenv1alpha1.RolloutNone {
+	// The pod template carries the stamp in auto mode. In none mode a stamp left
+	// from auto mode is kept as is: removing it would restart the pods.
+	stamp := live.ObjectStamp()
+	if auto {
+		stamp = live.TemplateStamp()
+	}
+	version := rollout.Effective(stamp, desired)
+	cs.Status.ConfigVersion = version
+	spec.ConfigSHA = live.TemplateStamp()
+	if auto {
+		spec.ConfigSHA = version
+	}
+
+	rewired := !live.InSync(spec)
+	if rewired {
 		if err := r.Wirer.Wire(ctx, spec); err != nil {
-			reason := wireConditionReason(err)
-			setCondition(cs, kohenv1alpha1.ConditionWorkloadWired, metav1.ConditionFalse, reason, r.redactMsg(err.Error()))
-			cs.Status.RolloutInProgress = false
-			metrics.WireErrors.WithLabelValues(knownWireReason(reason)).Inc()
-			r.event(cs, corev1.EventTypeWarning, reason, err.Error())
-			return false
+			return r.wiringFailed(cs, wireConditionReason(err), err.Error())
 		}
-		setCondition(cs, kohenv1alpha1.ConditionWorkloadWired, metav1.ConditionTrue, kohenv1alpha1.ReasonSynced, "owned fields merged")
+	}
+	setCondition(cs, kohenv1alpha1.ConditionWorkloadWired, metav1.ConditionTrue, kohenv1alpha1.ReasonSynced, "owned fields merged")
 
-		objStamp, err := rollout.ObjectStamp(ctx, r.Client, kind, ns, name)
-		if err != nil {
-			setCondition(cs, kohenv1alpha1.ConditionRolloutComplete, metav1.ConditionFalse, kohenv1alpha1.ReasonDegraded, r.redactMsg(err.Error()))
-			cs.Status.RolloutInProgress = false
-			return false
-		}
-		version := rollout.Effective(objStamp, desired)
-		cs.Status.ConfigVersion = version
-		if objStamp != version {
-			if err := rollout.StampNoRestart(ctx, r.Client, kind, ns, name, version); err != nil {
+	progress := state.progress
+	if rewired {
+		// Progress was read before the write, so it describes the old template.
+		progress = rollout.Progress{Reason: kohenv1alpha1.ReasonRollingOut, Message: "waiting for the workload controller to observe the new version"}
+	}
+	out := wireOutcome{wired: true, complete: progress.Complete, settled: progress.Complete}
+
+	if !auto {
+		out.complete = true
+		if stamp != version {
+			if err := rollout.StampNoRestart(ctx, r.Client, spec.Kind, spec.Namespace, spec.Name, version); err != nil {
 				setCondition(cs, kohenv1alpha1.ConditionRolloutComplete, metav1.ConditionFalse, kohenv1alpha1.ReasonDegraded, r.redactMsg(err.Error()))
 				cs.Status.RolloutInProgress = false
-				return false
+				return wireOutcome{wired: true}
 			}
 			r.event(cs, corev1.EventTypeNormal, "Stamped", "config version "+version+" stamped (rollout: none)")
 		} else {
@@ -351,115 +387,119 @@ func (r *ConfigSyncReconciler) wireAndStamp(ctx context.Context, cs *kohenv1alph
 		cs.Status.WorkloadVersion = version
 		cs.Status.RolloutInProgress = false
 		setCondition(cs, kohenv1alpha1.ConditionRolloutComplete, metav1.ConditionTrue, kohenv1alpha1.ReasonSynced, "rollout disabled (none)")
-		return true
+		return out
 	}
 
-	// rollout: auto — skip the workload write when the stamp already matches
-	// (R-ROLLOUT.2 / T3 / A3). Still poll rollout progress for status.
-	version := rollout.Effective(currentStamp, desired)
-	cs.Status.ConfigVersion = version
-	if currentStamp == version {
+	// Drop an object-level stamp left from none mode so only one is authoritative.
+	if live.ObjectStamp() != "" {
+		if err := rollout.ClearStamp(ctx, r.Client, spec.Kind, spec.Namespace, spec.Name); err != nil {
+			return r.wiringFailed(cs, kohenv1alpha1.ReasonDegraded, err.Error())
+		}
+	}
+	switch {
+	case stamp != version:
+		metrics.RolloutsTriggered.Inc()
+		r.event(cs, corev1.EventTypeNormal, "RolloutTriggered", "config version "+version+" stamped")
+	case rewired:
+		metrics.RolloutsTriggered.Inc()
+		r.event(cs, corev1.EventTypeNormal, "Rewired", "workload wiring updated at config version "+version)
+	default:
 		metrics.RolloutsSkipped.Inc()
-		setCondition(cs, kohenv1alpha1.ConditionWorkloadWired, metav1.ConditionTrue, kohenv1alpha1.ReasonSynced, "owned fields merged")
-		cs.Status.WorkloadVersion = version
-		p := r.rolloutProgress(ctx, kind, ns, name)
-		status := metav1.ConditionFalse
-		if p.Complete {
-			status = metav1.ConditionTrue
-		}
-		setCondition(cs, kohenv1alpha1.ConditionRolloutComplete, status, p.Reason, p.Message)
-		cs.Status.RolloutInProgress = !p.Complete
-		if p.Reason == kohenv1alpha1.ReasonProgressDeadlineExceeded {
-			metrics.ProgressDeadlineExceeded.Inc()
-		}
-		return p.Complete
 	}
-
-	spec.ConfigSHA = version // auto: stamp the pod template (triggers rollout)
-	if err := r.Wirer.Wire(ctx, spec); err != nil {
-		reason := wireConditionReason(err)
-		setCondition(cs, kohenv1alpha1.ConditionWorkloadWired, metav1.ConditionFalse, reason, r.redactMsg(err.Error()))
-		cs.Status.RolloutInProgress = false
-		metrics.WireErrors.WithLabelValues(knownWireReason(reason)).Inc()
-		r.event(cs, corev1.EventTypeWarning, reason, err.Error())
-		return false
-	}
-	setCondition(cs, kohenv1alpha1.ConditionWorkloadWired, metav1.ConditionTrue, kohenv1alpha1.ReasonSynced, "owned fields merged")
-
 	cs.Status.WorkloadVersion = version
-	metrics.RolloutsTriggered.Inc()
-	r.event(cs, corev1.EventTypeNormal, "RolloutTriggered", "config version "+version+" stamped")
-	p := r.rolloutProgress(ctx, kind, ns, name)
+	cs.Status.RolloutInProgress = !progress.Complete
+	if progress.Reason == kohenv1alpha1.ReasonProgressDeadlineExceeded &&
+		conditionReason(cs, kohenv1alpha1.ConditionRolloutComplete) != progress.Reason {
+		metrics.ProgressDeadlineExceeded.Inc() // once per stuck rollout, not per poll
+	}
 	status := metav1.ConditionFalse
-	if p.Complete {
+	if progress.Complete {
 		status = metav1.ConditionTrue
 	}
-	setCondition(cs, kohenv1alpha1.ConditionRolloutComplete, status, p.Reason, p.Message)
-	cs.Status.RolloutInProgress = !p.Complete
-	if p.Reason == kohenv1alpha1.ReasonProgressDeadlineExceeded {
-		metrics.ProgressDeadlineExceeded.Inc()
-	}
-	return p.Complete
+	setCondition(cs, kohenv1alpha1.ConditionRolloutComplete, status, progress.Reason, progress.Message)
+	return out
 }
 
-// inspectWorkload verifies the workload exists and its strategy is supported,
-// and returns the current pod-template config-sha stamp (for rollout
-// triggered-vs-skipped accounting).
-func (r *ConfigSyncReconciler) inspectWorkload(ctx context.Context, kind, ns, name string, podTemplateRollout bool) (stamp, reason, msg string, ok bool) {
-	key := client.ObjectKey{Namespace: ns, Name: name}
+// wiringFailed records a WorkloadWired failure.
+func (r *ConfigSyncReconciler) wiringFailed(cs *kohenv1alpha1.ConfigSync, reason, msg string) wireOutcome {
+	setCondition(cs, kohenv1alpha1.ConditionWorkloadWired, metav1.ConditionFalse, reason, r.redactMsg(msg))
+	cs.Status.RolloutInProgress = false
+	metrics.WireErrors.WithLabelValues(knownWireReason(reason)).Inc()
+	r.event(cs, corev1.EventTypeWarning, reason, msg)
+	return wireOutcome{}
+}
+
+// workloadState is what the reconciler needs to know about a workload.
+type workloadState struct {
+	// unsupported explains why a version stamp cannot drive this workload's
+	// rollout; empty when it can (R-ROLLOUT.5).
+	unsupported string
+	progress    rollout.Progress
+}
+
+func inspectWorkload(kind string, live *wire.Live) (workloadState, error) {
+	var st workloadState
 	switch kind {
 	case "StatefulSet":
 		var ss appsv1.StatefulSet
-		if err := r.Get(ctx, key, &ss); err != nil {
-			if apierrors.IsNotFound(err) {
-				return "", kohenv1alpha1.ReasonWorkloadNotFound, fmt.Sprintf("StatefulSet %q not found", name), false
-			}
-			return "", kohenv1alpha1.ReasonDegraded, err.Error(), false
+		if err := live.Into(&ss); err != nil {
+			return st, err
 		}
-		if podTemplateRollout {
-			if supported, m := rollout.StatefulSetSupported(&ss); !supported {
-				return "", kohenv1alpha1.ReasonUnsupportedStrategy, m, false
-			}
-		}
-		return ss.Spec.Template.Annotations[kohenv1alpha1.AnnotationConfigSHA], "", "", true
-	case "Deployment":
-		var dp appsv1.Deployment
-		if err := r.Get(ctx, key, &dp); err != nil {
-			if apierrors.IsNotFound(err) {
-				return "", kohenv1alpha1.ReasonWorkloadNotFound, fmt.Sprintf("Deployment %q not found", name), false
-			}
-			return "", kohenv1alpha1.ReasonDegraded, err.Error(), false
-		}
-		// A Recreate Deployment can only be stamped safely when rollout is not
-		// pod-template driven; guard it like OnDelete StatefulSets (R-ROLLOUT.5).
-		if podTemplateRollout {
-			if supported, m := rollout.DeploymentSupported(&dp); !supported {
-				return "", kohenv1alpha1.ReasonUnsupportedStrategy, m, false
-			}
-		}
-		return dp.Spec.Template.Annotations[kohenv1alpha1.AnnotationConfigSHA], "", "", true
+		_, st.unsupported = rollout.StatefulSetSupported(&ss)
+		st.progress = rollout.StatefulSetProgress(&ss)
 	default:
-		return "", kohenv1alpha1.ReasonUnsupportedStrategy, "unsupported workload kind " + kind, false
+		var dp appsv1.Deployment
+		if err := live.Into(&dp); err != nil {
+			return st, err
+		}
+		_, st.unsupported = rollout.DeploymentSupported(&dp)
+		st.progress = rollout.DeploymentProgress(&dp)
 	}
+	return st, nil
 }
 
-// rolloutProgress reads the workload and evaluates its rollout state.
-func (r *ConfigSyncReconciler) rolloutProgress(ctx context.Context, kind, ns, name string) rollout.Progress {
-	key := client.ObjectKey{Namespace: ns, Name: name}
-	switch kind {
-	case "StatefulSet":
-		var ss appsv1.StatefulSet
-		if err := r.Get(ctx, key, &ss); err != nil {
-			return rollout.Progress{Complete: false, Reason: kohenv1alpha1.ReasonRollingOut, Message: "re-reading workload"}
+// releasePreviousWorkload unwires the workload this sync targeted before
+// spec.workloadRef changed. It runs only after the new target is wired, so a
+// mistyped workloadRef never strips a running workload of its config.
+func (r *ConfigSyncReconciler) releasePreviousWorkload(ctx context.Context, cs *kohenv1alpha1.ConfigSync) error {
+	if prev := cs.Status.WiredWorkload; prev != nil && *prev != cs.Spec.WorkloadRef {
+		if err := r.release(ctx, cs, *prev); err != nil {
+			return err
 		}
-		return rollout.StatefulSetProgress(&ss)
-	default:
-		var dp appsv1.Deployment
-		if err := r.Get(ctx, key, &dp); err != nil {
-			return rollout.Progress{Complete: false, Reason: kohenv1alpha1.ReasonRollingOut, Message: "re-reading workload"}
-		}
-		return rollout.DeploymentProgress(&dp)
 	}
+	cs.Status.WiredWorkload = cs.Spec.WorkloadRef.DeepCopy()
+	return nil
+}
+
+// release unwires a workload this sync no longer targets, unless another live
+// ConfigSync has taken it over: the field manager is shared, so unwiring would
+// remove that sync's fields.
+func (r *ConfigSyncReconciler) release(ctx context.Context, cs *kohenv1alpha1.ConfigSync, ref kohenv1alpha1.WorkloadReference) error {
+	var list kohenv1alpha1.ConfigSyncList
+	if err := r.List(ctx, &list, client.InNamespace(cs.Namespace)); err != nil {
+		return err
+	}
+	for i := range list.Items {
+		other := &list.Items[i]
+		if other.Name != cs.Name && other.DeletionTimestamp.IsZero() && other.Spec.WorkloadRef == ref {
+			return nil
+		}
+	}
+	return r.unwire(ctx, cs, ref)
+}
+
+// unwire retracts Kohen's fields and both version stamps from a workload.
+func (r *ConfigSyncReconciler) unwire(ctx context.Context, cs *kohenv1alpha1.ConfigSync, ref kohenv1alpha1.WorkloadReference) error {
+	if err := r.Wirer.Unwire(ctx, ref.Kind, cs.Namespace, ref.Name); err != nil {
+		return err
+	}
+	// Unwire uses field manager "kohen" and cannot retract the object-level stamp
+	// owned by "kohen-stamp" (rollout: none). Clear it explicitly.
+	if err := rollout.ClearStamp(ctx, r.Client, ref.Kind, cs.Namespace, ref.Name); err != nil {
+		return err
+	}
+	r.event(cs, corev1.EventTypeNormal, "Unwired", fmt.Sprintf("retracted owned fields and stamps from %s %q", ref.Kind, ref.Name))
+	return nil
 }
 
 // finalize unwires the workload and prunes owned objects, then drops the
@@ -472,19 +512,20 @@ func (r *ConfigSyncReconciler) finalize(ctx context.Context, cs *kohenv1alpha1.C
 	// The wire field manager is shared across syncs, so a singleton loser (which
 	// never wired) must NOT unwire — that would retract the incumbent's fields on
 	// the shared workload (H-A / R-WIRE.6, R-SINGLETON).
-	if _, conflict := r.singletonConflict(ctx, cs); !conflict {
-		kind := cs.Spec.WorkloadRef.Kind
-		ns := cs.Namespace
-		name := cs.Spec.WorkloadRef.Name
-		if err := r.Wirer.Unwire(ctx, kind, ns, name); err != nil {
+	other, err := r.singletonConflict(ctx, cs)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	if other == "" {
+		if err := r.unwire(ctx, cs, cs.Spec.WorkloadRef); err != nil {
 			return ctrl.Result{}, err
 		}
-		// Unwire uses field manager "kohen" and cannot retract the object-level
-		// stamp owned by "kohen-stamp" (rollout: none). Clear it explicitly.
-		if err := rollout.ClearStamp(ctx, r.Client, kind, ns, name); err != nil {
+	}
+	// A workloadRef change that never finished leaves the old target wired.
+	if prev := cs.Status.WiredWorkload; prev != nil && *prev != cs.Spec.WorkloadRef {
+		if err := r.release(ctx, cs, *prev); err != nil {
 			return ctrl.Result{}, err
 		}
-		r.event(cs, corev1.EventTypeNormal, "Unwired", "retracted owned workload fields and stamps")
 	}
 	// Prune is owner-scoped, so it only removes this sync's own ConfigMaps.
 	if err := r.Applier.Prune(ctx, cs, &corev1.ConfigMapList{}); err != nil {
@@ -494,11 +535,8 @@ func (r *ConfigSyncReconciler) finalize(ctx context.Context, cs *kohenv1alpha1.C
 	// Prune this sync's applied secret manifests (ExternalSecrets), across the
 	// candidate API versions (R8.8, R-WIRE.6). ESO deletes the target Secret it
 	// created when the ExternalSecret is removed.
-	for _, v := range externalSecretPruneVersions {
-		gvk := schema.GroupVersionKind{Group: manifest.ExternalSecretsGroup, Version: v, Kind: manifest.ExternalSecretKind + "List"}
-		if err := r.Applier.PruneKind(ctx, cs, gvk); err != nil {
-			return ctrl.Result{}, err
-		}
+	if err := r.pruneExternalSecrets(ctx, cs); err != nil {
+		return ctrl.Result{}, err
 	}
 	// Drop per-object metric series so deleted syncs don't leak time series.
 	metrics.ClearConfigSync(cs.Namespace, cs.Name)
@@ -509,13 +547,14 @@ func (r *ConfigSyncReconciler) finalize(ctx context.Context, cs *kohenv1alpha1.C
 	return ctrl.Result{}, nil
 }
 
-// singletonConflict reports whether another live ConfigSync targeting the same
-// workload should win over cs. Only the loser (the newer sync) is reported in
-// conflict, so the incumbent keeps reconciling (SPEC R-SINGLETON, §10).
-func (r *ConfigSyncReconciler) singletonConflict(ctx context.Context, cs *kohenv1alpha1.ConfigSync) (string, bool) {
+// singletonConflict returns the name of another live ConfigSync that targets the
+// same workload and wins over cs, or "" if there is none. Only the loser (the
+// newer sync) is reported in conflict, so the incumbent keeps reconciling (SPEC
+// R-SINGLETON, §10).
+func (r *ConfigSyncReconciler) singletonConflict(ctx context.Context, cs *kohenv1alpha1.ConfigSync) (string, error) {
 	var list kohenv1alpha1.ConfigSyncList
 	if err := r.List(ctx, &list, client.InNamespace(cs.Namespace)); err != nil {
-		return "", false
+		return "", err
 	}
 	for i := range list.Items {
 		other := &list.Items[i]
@@ -523,10 +562,10 @@ func (r *ConfigSyncReconciler) singletonConflict(ctx context.Context, cs *kohenv
 			continue
 		}
 		if other.Spec.WorkloadRef == cs.Spec.WorkloadRef && winsOver(other, cs) {
-			return other.Name, true
+			return other.Name, nil
 		}
 	}
-	return "", false
+	return "", nil
 }
 
 // winsOver returns whether a should own a shared workload in preference to b:
@@ -582,10 +621,6 @@ func conditionTrue(cs *kohenv1alpha1.ConfigSync, condType string) bool {
 		}
 	}
 	return false
-}
-
-func workloadWired(cs *kohenv1alpha1.ConfigSync) bool {
-	return conditionTrue(cs, kohenv1alpha1.ConditionWorkloadWired)
 }
 
 // conditionReason returns the reason of a condition, or "" if absent.

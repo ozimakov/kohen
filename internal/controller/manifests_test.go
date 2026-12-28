@@ -154,6 +154,9 @@ func TestManifestPrunedOnRemoval(t *testing.T) {
 	f.dir = fixtureDir(t, map[string]string{"app.yaml": "k: v\n"})
 	f.commit = "cccc0000cccc0000"
 	reconcileN(t, r, key, 1)
+	getES(t, env, "gone-es") // pods of the previous version may still need it
+	finishRollout(t, env, "papp")
+	reconcileN(t, r, key, 1)
 
 	u := &unstructured.Unstructured{}
 	u.SetGroupVersionKind(schema.GroupVersionKind{Group: "external-secrets.io", Version: "v1beta1", Kind: "ExternalSecret"})
@@ -325,7 +328,7 @@ func TestESOJourneyFirstResolutionThenReady(t *testing.T) {
 	}
 	// The env surface wires the ESO target Secret; no value leaks.
 	d := getDeploy(t, env, "esoapp")
-	if len(d.Spec.Template.Spec.Containers[0].Env) == 0 {
-		t.Errorf("ESO target secret not wired as env: %+v", d.Spec.Template.Spec.Containers[0])
+	if e := d.Spec.Template.Spec.Containers[0].Env; len(e) != 1 || e[0].ValueFrom.SecretKeyRef.Name != "db-secret" {
+		t.Errorf("want env from the ExternalSecret's target Secret db-secret, got %+v", e)
 	}
 }

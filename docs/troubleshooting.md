@@ -39,6 +39,7 @@ Map symptoms to `ConfigSync` conditions (SPEC §11.4, R10.2). Run
 | Symptom | Condition / reason | First action |
 | --- | --- | --- |
 | Target missing | `WorkloadWired=False/WorkloadNotFound` | Create/fix `workloadRef` |
+| No such container | `WorkloadWired=False/ContainerNotFound` | Fix `wiring.container` |
 | OnDelete / Recreate strategy | `WorkloadWired=False/UnsupportedStrategy` | Use rolling strategy or `rollout: none` |
 | GitOps stripped fields | `WorkloadWired=False/ApplyConflict` | Apply [GitOps ignore rules](./getting-started-and-gitops.md#gitops-coexistence) |
 | Duplicate sync | `WorkloadWired=False/SingletonViolation` | Remove extra `ConfigSync` on same workload |

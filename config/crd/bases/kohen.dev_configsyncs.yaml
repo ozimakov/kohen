@@ -410,6 +410,27 @@ spec:
                   SourceCommit is the resolved git commit SHA (plain SHA, correlates with
                   git log).
                 type: string
+              wiredWorkload:
+                description: |-
+                  WiredWorkload is the workload Kohen last wired. When spec.workloadRef
+                  changes, Kohen's fields are removed from this workload once the new target
+                  is wired.
+                properties:
+                  kind:
+                    description: Kind of the workload. Only RollingUpdate-capable
+                      kinds are supported.
+                    enum:
+                    - Deployment
+                    - StatefulSet
+                    type: string
+                  name:
+                    description: Name of the workload.
+                    minLength: 1
+                    type: string
+                required:
+                - kind
+                - name
+                type: object
               workloadVersion:
                 description: WorkloadVersion is the version currently stamped on the
                   workload.

@@ -63,6 +63,8 @@ const (
 
 	// WorkloadWired reasons.
 	ReasonWorkloadNotFound    = "WorkloadNotFound"
+	ReasonContainerNotFound   = "ContainerNotFound"
+	ReasonWireFailed          = "WireFailed"
 	ReasonUnsupportedStrategy = "UnsupportedStrategy"
 	ReasonApplyConflict       = "ApplyConflict"
 	ReasonSingletonViolation  = "SingletonViolation"

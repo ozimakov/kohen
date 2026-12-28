@@ -26,6 +26,7 @@ Key status fields:
 | `status.sourceCommit` | Commit the ref currently resolves to |
 | `status.configVersion` | Desired rollout identity: `git:<commit>-cfg:<content-hash>[-sec:<hash>]`, where `git` is the commit that last changed this config |
 | `status.workloadVersion` | Stamped version on the workload |
+| `status.wiredWorkload` | Workload that carries Kohen's fields; after a `workloadRef` change it follows once the new target is wired |
 | `status.rolloutInProgress` | Rolling update in flight |
 | `status.secretRefs[].established` | Sticky: reference was resolved as part of a wired version (fail-safe eligibility) |
 

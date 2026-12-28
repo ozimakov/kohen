@@ -137,52 +137,6 @@ func gvkFor(kind string) (schema.GroupVersionKind, bool) {
 	}
 }
 
-// ResolveContainer reads the workload and returns the effective target container
-// name, applying the "first container" default (R-WIRE.3). It also validates the
-// workload exists.
-func (w *Wirer) ResolveContainer(ctx context.Context, kind, ns, name, requested string) (string, error) {
-	gvk, ok := gvkFor(kind)
-	if !ok {
-		return "", &Error{Reason: ReasonWireFailed, Msg: "unsupported workload kind " + kind}
-	}
-	u := &unstructured.Unstructured{}
-	u.SetGroupVersionKind(gvk)
-	if err := w.client.Get(ctx, client.ObjectKey{Namespace: ns, Name: name}, u); err != nil {
-		if apierrors.IsNotFound(err) {
-			return "", &Error{Reason: ReasonWorkloadNotFound, Msg: fmt.Sprintf("%s %q not found", kind, name)}
-		}
-		return "", &Error{Reason: ReasonWireFailed, Msg: "reading workload", Err: err}
-	}
-
-	containers, found, err := unstructured.NestedSlice(u.Object, "spec", "template", "spec", "containers")
-	if err != nil || !found || len(containers) == 0 {
-		return "", &Error{Reason: ReasonContainerNotFound, Msg: "workload has no containers"}
-	}
-	names := make([]string, 0, len(containers))
-	for _, c := range containers {
-		cm, ok := c.(map[string]any)
-		if !ok {
-			continue
-		}
-		if n, _ := cm["name"].(string); n != "" {
-			names = append(names, n)
-		}
-	}
-	if requested == "" {
-		if len(names) == 0 {
-			return "", &Error{Reason: ReasonContainerNotFound, Msg: "workload has no named containers"}
-		}
-		return names[0], nil
-	}
-	for _, n := range names {
-		if n == requested {
-			return requested, nil
-		}
-	}
-	return "", &Error{Reason: ReasonContainerNotFound,
-		Msg: fmt.Sprintf("container %q not found in %s %q", requested, kind, name)}
-}
-
 // Wire injects the config volume, the target container's volumeMount, and
 // (optionally) the version-stamp annotation via SSA of only Kohen-owned fields.
 func (w *Wirer) Wire(ctx context.Context, s Spec) error {
@@ -190,7 +144,11 @@ func (w *Wirer) Wire(ctx context.Context, s Spec) error {
 	if !ok {
 		return &Error{Reason: ReasonWireFailed, Msg: "unsupported workload kind " + s.Kind}
 	}
-	container, err := w.ResolveContainer(ctx, s.Kind, s.Namespace, s.Name, s.Container)
+	live, err := w.Get(ctx, s.Kind, s.Namespace, s.Name)
+	if err != nil {
+		return err
+	}
+	container, err := live.container(s.Container)
 	if err != nil {
 		return err
 	}

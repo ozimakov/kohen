@@ -270,6 +270,7 @@ first action to take:
 | `AwaitingFirstResolution` | `SecretsReady=False` | A never-wired secret isn't resolvable yet; no rollout until it resolves. Create the `Secret` / make the `ExternalSecret` Ready. |
 | `DegradedServingLastGood` | `SecretsReady=False` | An established secret went transiently not-ready; workload keeps running last-good and auto-recovers. |
 | `WorkloadNotFound` | `WorkloadWired=False` | Create the target workload or fix `workloadRef`. |
+| `ContainerNotFound` | `WorkloadWired=False` | Fix `wiring.container`; the workload has no container with that name. |
 | `UnsupportedStrategy` | `WorkloadWired=False` | Use a rolling strategy, or `rollout: none`. |
 | `ApplyConflict` | `WorkloadWired=False` | Apply the [GitOps ignore rules](#gitops-coexistence). |
 | `SingletonViolation` | `WorkloadWired=False` | Only one `ConfigSync` may target a workload; remove the duplicate. |

@@ -356,11 +356,11 @@ One cycle:
 3. **Resolve secrets** per `spec.secretRefs` (§8): apply-if-present or await;
    enforce readiness policy (R8.9). Unresolved ⇒ fail closed for this version.
 4. **Apply** the `ConfigMap` and Kohen-owned secret manifests via SSA with
-   ownership labels; **prune** owned objects that vanished from git.
-5. **Wire & stamp** — merge Kohen-owned volume/mount/env fields and the version
-   annotation into the workload (§6.2); compare desired config version to the
-   stamp; on mismatch update the annotation (one rolling update); on match, do
-   nothing.
+   ownership labels.
+5. **Wire & stamp** — compare the live workload with the desired volume/mount/env
+   fields and config version (§6.2); if either differs, apply both in one write
+   (one rolling update); otherwise do nothing. Then **prune** owned objects that
+   are no longer desired, once the rollout is complete (R8.8).
 6. **Report** status, conditions (§11.4), events, metrics.
 
 ### 6.2 Workload wiring (merge into the existing definition)
@@ -395,6 +395,9 @@ engineered to coexist with GitOps:
 - **R-WIRE.6 (unwire on delete).** On `ConfigSync` deletion (finalizer), Kohen
   MUST remove exactly its owned fields (SSA apply of an empty owned set) and
   its version annotation, leaving the rest of the workload untouched.
+- **R-WIRE.7 (retarget).** When `spec.workloadRef` changes, Kohen MUST wire the
+  new target first and only then unwire the previous one
+  (`status.wiredWorkload`), unless another `ConfigSync` targets it by then.
 
 ### 6.3 Installation model
 
@@ -544,7 +547,9 @@ the v1 fail-closed contract (R8.9).
   disabled per-reference is a documented option (`surface.rolloutOnRotate`,
   default `true`).
 - **R8.8 (owned-manifest lifecycle).** Manifests applied from git use SSA +
-  ownership labels and are pruned when removed from git; Kohen MUST NOT
+  ownership labels and are pruned when removed from git. Pruning (of these and of
+  replaced `ConfigMap`s) MUST wait until every pod runs the new wiring, because
+  pods of the previous version still reference the old objects. Kohen MUST NOT
   adopt/overwrite pre-existing objects it does not own (no adoption mode in
   v1).
 - **R8.9 (readiness policy — asymmetric).**
@@ -658,8 +663,9 @@ the v1 fail-closed contract (R8.9).
 | Backend not ready — prior good version running | Fail safe (R8.9); keep last-good; `Degraded`; bounded by R8.11. |
 | Secret rotates (file-surfaced) | Kubelet updates in place; no rollout (R8.5). |
 | Secret rotates (env-surfaced) | Version advances → one rollout (R8.5, R-CONS). |
-| Version stamp already matches | No-op; **no workload write** — skip Wire (`rollout: auto`) / skip StampNoRestart when the object stamp already matches (`rollout: none`) (R-ROLLOUT.2, T3, A3). ConfigMap apply/prune still run. |
-| Workload not found / wrong kind / `OnDelete` | Object sync continues; `WorkloadWired=False` with reason (`WorkloadNotFound` / `UnsupportedStrategy`); no stamp. |
+| Version stamp and owned wiring fields already match | No-op; **no workload write** (R-ROLLOUT.2, T3, A3). ConfigMap apply/prune still run. |
+| Wiring edited in `spec`, or stripped by another manager | Re-apply owned fields even though the version stamp matches; one rollout. |
+| Workload or container not found / wrong kind / `OnDelete` | Object sync continues; `WorkloadWired=False` with reason (`WorkloadNotFound` / `ContainerNotFound` / `UnsupportedStrategy`); no stamp. |
 | Second `ConfigSync` targets same workload | Rejected / `Degraded` (R-SINGLETON). |
 | Rollout stuck (crashloop on new config) | Built-in controller + `progressDeadlineSeconds`; surface status; never force-delete; rollback = pin prior ref. |
 | SSA conflict with another manager | Re-apply own fields only (R-WIRE.4); documented ignore rules (R-WIRE.5) prevent flapping. |
@@ -721,6 +727,7 @@ status:
   sourceCommit: 9f1c2ab34…               # plain git SHA (correlate with git log)
   configVersion: git:9f1c2ab34d5e-cfg:c0de4ac01d17-sec:71aa02b3c4d5  # stamped value
   workloadVersion: git:9f1c2ab34d5e-cfg:c0de4ac01d17-sec:71aa02b3c4d5
+  wiredWorkload: { kind: Deployment, name: checkout }  # carries Kohen's fields
   rolloutInProgress: false
   secretRefs:                            # resolution state only — never values
     - { name: db-password, resolved: true,  backend: externalSecret, established: true }
@@ -769,7 +776,7 @@ chars. The CRD shortName is `cs` (category `kohen`).
 | `Rendered` | Config rendered within limits | `Oversize`, `TreeSafetyViolation`, `InvalidKey`, `KeyConflict` |
 | `ManifestsApplied` | Apply-if-present secret manifests from git | `ManifestKindNotAllowed`, `ManifestNamespaceViolation`, `StoreNotAllowed`, `ManifestInvalid`, `ManifestApplyFailed` |
 | `SecretsReady` | All references resolved per R8.9 | `SecretNotFound`, `KeyMissing`, `AwaitingFirstResolution`, `BackendNotReady`, `DegradedServingLastGood`, `MaxDegradedExceeded`, `InvalidSurface` |
-| `WorkloadWired` | SSA merge of owned fields succeeded | `WorkloadNotFound`, `UnsupportedStrategy`, `ApplyConflict`, `SingletonViolation` |
+| `WorkloadWired` | SSA merge of owned fields succeeded | `WorkloadNotFound`, `ContainerNotFound`, `UnsupportedStrategy`, `ApplyConflict`, `WireFailed`, `SingletonViolation` |
 | `RolloutComplete` | Stamped version == workload's observed rolled-out state | `RollingOut`, `ProgressDeadlineExceeded` |
 
 `Ready=Progressing` covers an in-flight rollout; `ProgressDeadlineExceeded` maps
