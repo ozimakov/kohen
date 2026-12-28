@@ -58,7 +58,7 @@ your config, wires it into the workload, and gives you version-matched rollouts.
 - `helm` v3.13+.
 - A git repository containing your config files under some path, reachable from
   the cluster.
-- The target workload (a `Deployment` or `StatefulSet`) already running in the
+- The target workload (a `Deployment`, `StatefulSet` or `DaemonSet`) already running in the
   namespace where you'll create the `ConfigSync`.
 
 ### 1. Install Kohen (Helm)
@@ -148,7 +148,7 @@ Every feature currently shipped.
 | `source.ref` | string | `main` | Branch, tag, or commit SHA. Branch = moving; tag/commit = immutable pin (use to roll back). |
 | `source.authSecretRef.name` | string | — | Name of a git-credential `Secret` in the same namespace (see [authentication](#private-repository-authentication)). |
 | `path` | string (required) | — | Repository-relative path whose files are rendered. Must not start with `/` or contain `..`. |
-| `workloadRef.kind` | `Deployment` \| `StatefulSet` | — | Target workload kind. |
+| `workloadRef.kind` | `Deployment` \| `StatefulSet` \| `DaemonSet` | — | Target workload kind. |
 | `workloadRef.name` | string (required) | — | Target workload name (same namespace). |
 | `configMap.name` | string | `<workloadRef.name>-config` | Name of the rendered `ConfigMap`. |
 | `wiring.container` | string | first container | Container to wire the volume/mount into. |
@@ -198,7 +198,7 @@ spec:
 
 | Mode | Behavior on a config change |
 | --- | --- |
-| `auto` (default) | Updates the `ConfigMap`, stamps `kohen.dev/config-sha` on the **pod template**, and triggers **exactly one** rolling update. Commits that do not change files under `spec.path` cause no rollout, so many workloads and environments can share one config repo. Requires a rolling strategy — `OnDelete` StatefulSets / `Recreate` Deployments surface `UnsupportedStrategy`. |
+| `auto` (default) | Updates the `ConfigMap`, stamps `kohen.dev/config-sha` on the **pod template**, and triggers **exactly one** rolling update. Commits that do not change files under `spec.path` cause no rollout, so many workloads and environments can share one config repo. Requires a rolling strategy — `OnDelete` StatefulSets and DaemonSets / `Recreate` Deployments surface `UnsupportedStrategy`. |
 | `none` | Updates the `ConfigMap` (mounted files update in place) and records the version on the **workload object** annotation, with **no rollout**. Use for apps that reload config without restarting. |
 
 ### Private repository authentication

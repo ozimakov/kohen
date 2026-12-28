@@ -153,6 +153,7 @@ func reset(t *testing.T, env *Env) {
 		&kohenv1alpha1.ConfigSyncList{},
 		&appsv1.DeploymentList{},
 		&appsv1.StatefulSetList{},
+		&appsv1.DaemonSetList{},
 		&corev1.ConfigMapList{},
 		&corev1.SecretList{},
 	}

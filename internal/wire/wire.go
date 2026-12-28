@@ -100,7 +100,7 @@ type SecretEnv struct {
 
 // Spec describes the desired wiring for a workload.
 type Spec struct {
-	Kind      string // Deployment | StatefulSet
+	Kind      string // Deployment | StatefulSet | DaemonSet
 	Name      string
 	Namespace string
 	Container string // explicit container; empty ⇒ first container
@@ -132,6 +132,8 @@ func gvkFor(kind string) (schema.GroupVersionKind, bool) {
 		return appsv1.SchemeGroupVersion.WithKind("Deployment"), true
 	case "StatefulSet":
 		return appsv1.SchemeGroupVersion.WithKind("StatefulSet"), true
+	case "DaemonSet":
+		return appsv1.SchemeGroupVersion.WithKind("DaemonSet"), true
 	default:
 		return schema.GroupVersionKind{}, false
 	}

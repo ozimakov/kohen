@@ -32,7 +32,7 @@ it composes with Argo CD and Flux rather than replacing them (see
 - A **dedicated git config repository** reachable from the cluster over HTTPS or
   SSH, containing the config files you want to deliver under some path (for
   example `services/checkout/prod/`).
-- The target workload (a `Deployment` or `StatefulSet`) already exists in the
+- The target workload (a `Deployment`, `StatefulSet` or `DaemonSet`) already exists in the
   namespace where you will create the `ConfigSync`.
 
 `ConfigSync` is **namespace-local by construction**: the git source, the
@@ -357,7 +357,7 @@ and check events with `kubectl -n <ns> describe configsync <name>`.
 | `InvalidKey` / `KeyConflict` | `Rendered=False` | File names are not valid `ConfigMap` keys or collide. Rename files. |
 | `WorkloadNotFound` | `WorkloadWired=False` | The `workloadRef` target does not exist in the namespace. Create it or fix the ref. |
 | `ContainerNotFound` | `WorkloadWired=False` | Fix `wiring.container`; the workload has no container with that name. |
-| `UnsupportedStrategy` | `WorkloadWired=False` | `rollout: auto` requires a rolling strategy; `OnDelete` StatefulSet / `Recreate` Deployment is unsupported for auto rollout. Switch strategy or use `rollout: none`. |
+| `UnsupportedStrategy` | `WorkloadWired=False` | `rollout: auto` requires a rolling strategy; `OnDelete` StatefulSet or DaemonSet / `Recreate` Deployment is unsupported for auto rollout. Switch strategy or use `rollout: none`. |
 | `ApplyConflict` | `WorkloadWired=False` | Another manager owns a field Kohen needs. Apply the [GitOps ignore rules](#gitops-coexistence). |
 | `SingletonViolation` | `WorkloadWired=False` | More than one `ConfigSync` targets the same workload; only one may. Delete the duplicate. |
 | `MaxDegradedExceeded` | `Ready=False` | Degraded longer than `operatorConfig.maxDegradedDuration`. Investigate the underlying `Fetched`/`Rendered` failure. |

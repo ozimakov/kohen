@@ -210,3 +210,33 @@ func TestStatefulSetProgress(t *testing.T) {
 		t.Errorf("expected rolling out, got %+v", p)
 	}
 }
+
+func TestDaemonSet(t *testing.T) {
+	d := &appsv1.DaemonSet{
+		ObjectMeta: metav1.ObjectMeta{Generation: 2},
+		Status: appsv1.DaemonSetStatus{
+			ObservedGeneration: 2, DesiredNumberScheduled: 3, UpdatedNumberScheduled: 3, NumberAvailable: 3,
+		},
+	}
+	if ok, _ := rollout.DaemonSetSupported(d); !ok {
+		t.Error("the default strategy should be supported")
+	}
+	if p := rollout.DaemonSetProgress(d); !p.Complete {
+		t.Errorf("expected complete, got %+v", p)
+	}
+	for name, edit := range map[string]func(*appsv1.DaemonSet){
+		"not observed":  func(d *appsv1.DaemonSet) { d.Status.ObservedGeneration = 1 },
+		"not updated":   func(d *appsv1.DaemonSet) { d.Status.UpdatedNumberScheduled = 2 },
+		"not available": func(d *appsv1.DaemonSet) { d.Status.NumberAvailable = 2 },
+	} {
+		mid := d.DeepCopy()
+		edit(mid)
+		if p := rollout.DaemonSetProgress(mid); p.Complete || p.Reason != kohenv1alpha1.ReasonRollingOut {
+			t.Errorf("%s: expected rolling out, got %+v", name, p)
+		}
+	}
+	d.Spec.UpdateStrategy.Type = appsv1.OnDeleteDaemonSetStrategyType
+	if ok, msg := rollout.DaemonSetSupported(d); ok || msg == "" {
+		t.Error("OnDelete should be unsupported")
+	}
+}

@@ -63,7 +63,7 @@ app.kubernetes.io/instance: {{ .Release.Name }}
   resources: ["events"]
   verbs: ["create", "patch"]
 - apiGroups: ["apps"]
-  resources: ["deployments", "statefulsets"]
+  resources: ["deployments", "statefulsets", "daemonsets"]
   verbs: ["get", "list", "watch", "patch"]
 # ExternalSecret apply-if-present + await/resolve (Phase 2, SPEC §8.2/§8.3).
 # Kohen applies (owns + prunes) recognized ExternalSecret manifests found in

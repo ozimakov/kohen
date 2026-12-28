@@ -212,7 +212,7 @@ The canonical user-facing copy of this table lives in the
   interface (§15). `kohenctl` is deferred (§19).
 - **N8** v1 does not support `envFrom` surfacing (atomic list — not
   SSA-mergeable, §6.2), `subPath` mounts (§1.3), `OnDelete` update strategies
-  (§9), or `DaemonSet` targets (deferred, §19).
+  (§9).
 
 ### 3.3 Threat model & trust boundaries
 
@@ -617,10 +617,9 @@ the v1 fail-closed contract (R8.9).
     MUST NOT delete pods.
   - **.4 (order).** Stamp only after the `ConfigMap` is applied and all
     references resolved (R8.4/R8.9).
-  - **.5 (supported targets).** `Deployment` and `StatefulSet` with
+  - **.5 (supported targets).** `Deployment`, `StatefulSet` and `DaemonSet` with
     `RollingUpdate` strategy. `OnDelete` is **unsupported**: Kohen MUST detect
     it, set `Degraded` with an explanatory reason, and skip stamping.
-    `DaemonSet` is deferred (§19).
   - **.6 (concurrency).** If a new version arrives during an in-progress
     rollout, the latest desired version wins (stamp again); intermediate
     versions are coalesced.
@@ -700,7 +699,7 @@ spec:
     authSecretRef: { name: kohen-git-creds }   # optional; Secret labeled kohen.dev/git-credential
   path: services/checkout/prod
   workloadRef:
-    kind: Deployment                     # Deployment | StatefulSet (RollingUpdate only)
+    kind: Deployment                     # Deployment | StatefulSet | DaemonSet (RollingUpdate only)
     name: checkout
   configMap:
     name: checkout-config                # default: <workloadRef.name>-config
@@ -977,7 +976,7 @@ v1 ships no CLI (N7). Documented `kubectl` recipes cover:
 Sealed Secrets backend (v1.1) · Secrets Store CSI & Vault injector/CSI ·
 `kohenctl` · git webhooks (disabled-by-default design exists in v0.5 history) ·
 signed-commit verification · overlay/light templating · `ConfigMap` splitting ·
-`DaemonSet` targets · Reloader interop mode · progressive rollout strategies ·
+Reloader interop mode · progressive rollout strategies ·
 in-repo `kohen.yaml` control surface · strict multi-tenant authorization
 (policy CR / admission webhook) · sidecar/env-var mode · direct-file-volume
 mode · sync history CR (`ConfigRelease`) · **watch-driven secret rotation**

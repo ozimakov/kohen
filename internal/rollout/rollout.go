@@ -139,6 +139,15 @@ func StatefulSetSupported(s *appsv1.StatefulSet) (bool, string) {
 	return true, ""
 }
 
+// DaemonSetSupported reports whether a DaemonSet's update strategy can be driven
+// by a version stamp. OnDelete is unsupported (R-ROLLOUT.5).
+func DaemonSetSupported(d *appsv1.DaemonSet) (bool, string) {
+	if d.Spec.UpdateStrategy.Type == appsv1.OnDeleteDaemonSetStrategyType {
+		return false, "DaemonSet uses the OnDelete update strategy, which cannot be triggered by a version stamp"
+	}
+	return true, ""
+}
+
 // DeploymentSupported reports whether a Deployment's strategy is safe to drive
 // with a version stamp. Recreate causes a full-downtime restart on every config
 // change, so Kohen refuses to stamp it and surfaces UnsupportedStrategy rather
@@ -223,6 +232,22 @@ func StatefulSetProgress(s *appsv1.StatefulSet) Progress {
 	return Progress{Complete: true, Reason: kohenv1alpha1.ReasonSynced, Message: "rollout complete"}
 }
 
+// DaemonSetProgress evaluates a DaemonSet's rollout, mirroring `kubectl rollout
+// status` semantics.
+func DaemonSetProgress(d *appsv1.DaemonSet) Progress {
+	desired := d.Status.DesiredNumberScheduled
+	if d.Status.ObservedGeneration < d.Generation {
+		return rollingOut("waiting for the daemonset controller to observe the updated generation")
+	}
+	if d.Status.UpdatedNumberScheduled < desired {
+		return rollingOut(fmt.Sprintf("%d of %d pods updated", d.Status.UpdatedNumberScheduled, desired))
+	}
+	if d.Status.NumberAvailable < desired {
+		return rollingOut(fmt.Sprintf("%d of %d updated pods available", d.Status.NumberAvailable, desired))
+	}
+	return Progress{Complete: true, Reason: kohenv1alpha1.ReasonSynced, Message: "rollout complete"}
+}
+
 // StampNoRestart records the config version on the workload OBJECT's metadata
 // (rollout: none) via SSA of the Kohen-owned annotation, without touching the
 // pod template so no restart is triggered (R-VERSION).
@@ -276,6 +301,8 @@ func stampObject(kind, ns, name string) (*unstructured.Unstructured, error) {
 		gvk = appsv1.SchemeGroupVersion.WithKind("Deployment")
 	case "StatefulSet":
 		gvk = appsv1.SchemeGroupVersion.WithKind("StatefulSet")
+	case "DaemonSet":
+		gvk = appsv1.SchemeGroupVersion.WithKind("DaemonSet")
 	default:
 		return nil, fmt.Errorf("unsupported workload kind %q", kind)
 	}
