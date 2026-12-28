@@ -22,9 +22,11 @@ Server-Side Apply) rather than sidecars or a private volume protocol. For when
 
 1. **Fetch** git at `spec.source.ref` + `spec.path`
 2. **Render** files → `ConfigMap` (manifests and `kohen.*` excluded)
-3. **Resolve** `spec.secretRefs` (ESO or native `Secret`)
+3. **Resolve** `spec.secretRefs` (ESO, or a native `Secret`, also one from a
+   `SealedSecret`)
 4. **Apply** owned objects via Server-Side Apply (field manager `kohen`)
-5. **Wire** volumes/mounts/env into the target workload
+5. **Wire** volumes/mounts/env into the target workload (`Deployment`, `StatefulSet` or
+   `DaemonSet`)
 6. **Stamp** config version; trigger rollout only on change
 7. **Report** status conditions
 

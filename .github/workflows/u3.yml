@@ -261,8 +261,6 @@ jobs:
     name: A12 uninstall
     runs-on: ubuntu-latest
     timeout-minutes: 25
-    env:
-      KOHEN_UPGRADE_FROM: 1.0.0
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -288,7 +286,13 @@ jobs:
           kind load docker-image "$IMG" --name kohen-uninstall
           kind load docker-image "$GITSERVER_IMG" --name kohen-uninstall
 
-      # The latest published release; bump it after each one.
+      - name: Find the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq .tag_name)"
+          echo "KOHEN_UPGRADE_FROM=${tag#v}" >> "$GITHUB_ENV"
+
       - name: Install the previous release
         run: |
           helm install kohen oci://ghcr.io/ozimakov/kohen/charts/kohen \
