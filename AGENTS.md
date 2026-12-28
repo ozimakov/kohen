@@ -12,6 +12,7 @@ as the code.
 | `internal/controller/` | The reconcile loop |
 | `internal/git/` | Fetching, credentials, URL guards |
 | `internal/render/`, `internal/apply/`, `internal/wire/`, `internal/rollout/` | Files → `ConfigMap` → mount → rolling update |
+| `internal/receiver/` | Push webhooks |
 | `internal/secret/`, `internal/manifest/` | Secret backends, manifests read from git |
 | `deploy/helm/kohen/` | The chart |
 | `test/e2e/` | Tests on kind; see [`test/README.md`](./test/README.md) |

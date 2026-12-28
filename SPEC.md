@@ -341,6 +341,12 @@ Triggers: poll interval (`spec.sync.interval`, default 30s), watch events on the
 annotation** (`kohen.dev/sync-now: <any>` on the `ConfigSync` triggers an
 immediate reconcile; the operator clears it).
 
+**R6.1 Push webhooks** (optional, off by default): the operator MAY listen for push
+webhooks. It MUST authenticate each with a shared secret (HMAC-SHA256 signature or
+GitLab token, compared in constant time), bound body size and concurrency, and use the
+payload only to choose which existing `ConfigSync`s get the force-sync annotation. It
+never fetches a URL from a payload. Polling continues regardless.
+
 **v1.0 secret rotation detection** is **poll-bounded** (≤ `sync.interval`). The
 operator's Secret informer is intentionally label-restricted to git credentials
 (TM8/T6 footprint); referenced Secrets/ExternalSecrets are re-resolved each
@@ -979,8 +985,7 @@ v1 ships no CLI (N7). Documented `kubectl` recipes cover:
 ## 19. Deferred / Post-1.0 Backlog
 
 Secrets Store CSI & Vault injector/CSI ·
-`kohenctl` · git webhooks (disabled-by-default design exists in v0.5 history) ·
-signed-commit verification · overlay/light templating · `ConfigMap` splitting ·
+`kohenctl` · signed-commit verification · overlay/light templating · `ConfigMap` splitting ·
 Reloader interop mode · progressive rollout strategies ·
 in-repo `kohen.yaml` control surface · strict multi-tenant authorization
 (policy CR / admission webhook) · sidecar/env-var mode · direct-file-volume

@@ -86,7 +86,7 @@ Kohen next to Argo CD, Flux, Reloader and git-sync: [comparison](./docs/comparis
   [Getting started & GitOps](./docs/getting-started-and-gitops.md)
 - [Configuration reference](./docs/reference.md) · [Concepts](./docs/concepts.md) ·
   [Secrets](./docs/secrets.md)
-- [Operations](./docs/operations.md) · [Troubleshooting](./docs/troubleshooting.md) ·
+- [Operations](./docs/operations.md) · [Sync on push](./docs/webhooks.md) · [Troubleshooting](./docs/troubleshooting.md) ·
   [Security](./docs/security.md) · [Upgrade & uninstall](./docs/upgrade-uninstall.md)
 - [Specification](./SPEC.md) · [Roadmap](./ROADMAP.md) · [Changelog](./CHANGELOG.md) ·
   [Project site](https://kohen.zimakov.net/)

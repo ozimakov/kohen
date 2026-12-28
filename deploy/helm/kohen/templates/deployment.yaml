@@ -47,7 +47,17 @@ spec:
             - --leader-elect
             - --leader-election-namespace={{ .Release.Namespace }}
             {{- end }}
+            {{- if .Values.receiver.enabled }}
+            - --receiver-bind-address=:9292
+            {{- end }}
           env:
+            {{- if .Values.receiver.enabled }}
+            - name: KOHEN_RECEIVER_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.receiver.existingSecret }}
+                  key: token
+            {{- end }}
             {{- if eq $scope "namespaced" }}
             - name: WATCH_NAMESPACE
               value: {{ .Release.Namespace | quote }}
@@ -62,6 +72,11 @@ spec:
             - name: health
               containerPort: 8081
               protocol: TCP
+            {{- if .Values.receiver.enabled }}
+            - name: receiver
+              containerPort: 9292
+              protocol: TCP
+            {{- end }}
           livenessProbe:
             httpGet:
               path: /healthz

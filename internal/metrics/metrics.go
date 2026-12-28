@@ -116,6 +116,12 @@ var (
 		Name: "kohen_prune_total",
 		Help: "Owned object prune outcomes by result (success|error).",
 	}, []string{"result"})
+
+	// WebhooksTotal counts requests to the webhook receiver (SPEC R6.1).
+	WebhooksTotal = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "kohen_webhooks_total",
+		Help: "Webhook requests by result (accepted|unauthorized|invalid|busy).",
+	}, []string{"result"})
 )
 
 func init() {
@@ -136,6 +142,7 @@ func init() {
 		ProgressDeadlineExceeded,
 		ApplyTotal,
 		PruneTotal,
+		WebhooksTotal,
 	)
 }
 

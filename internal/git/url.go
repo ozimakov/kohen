@@ -158,6 +158,21 @@ func URLHost(raw string) string {
 	return strings.ToLower(ep.Host)
 }
 
+// RepoKey identifies the repository behind a URL regardless of protocol, port,
+// credentials, letter case and ".git", or returns "" if raw is not a repository
+// URL. Use it to find a repository, never to decide whether one is allowed.
+func RepoKey(raw string) string {
+	p, err := parseURL(raw, false)
+	if err != nil {
+		return ""
+	}
+	path := strings.TrimSuffix(strings.Trim(p.path, "/"), ".git")
+	if path == "" {
+		return ""
+	}
+	return strings.ToLower(p.host + "/" + path)
+}
+
 // validate applies the security guards to a parsed URL: SSRF IP guards
 // (R-AUTH.7) and the operator source allow-list (R-AUTH.3). Local transport is
 // exempt (fixtures only).

@@ -17,7 +17,7 @@ Every feature currently shipped.
 | `wiring.container` | string | first container | Container to wire the volume/mount into. |
 | `wiring.mountPath` | string | `/etc/kohen/config` | Mount path for the config volume. Never uses `subPath` (so live updates work). |
 | `rollout` | `auto` \| `none` | `auto` | See [rollout modes](#rollout-modes). |
-| `sync.interval` | duration | `30s` | Polling interval between reconciles; 5s at least. |
+| `sync.interval` | duration | `30s` | Polling interval between reconciles; 5s at least. [Webhooks](./webhooks.md) avoid the wait. |
 | `suspend` | bool | `false` | Stop syncing and leave the `ConfigMap` and workload as they are. |
 | `secretRefs[]` | list (max 32) | — | Secrets the config references, surfaced as files or env vars. See [secret references](#secret-references). |
 | `secretRefs[].name` | DNS-1123 ≤50 | — | Stable reference name (status/events key). |
@@ -126,8 +126,9 @@ Install-time values (see [`deploy/helm/kohen/values.yaml`](../deploy/helm/kohen/
 | `operatorConfig.gitTimeout` | `2m` | Limit for a single git fetch. |
 | `metrics.service.enabled` / `.port` | `true` / `8080` | Prometheus metrics endpoint. |
 | `metrics.serviceMonitor.enabled` | `false` | Create a `ServiceMonitor` (Prometheus Operator). |
+| `receiver.enabled` / `.existingSecret` / `.port` | `false` / — / `80` | Accept [push webhooks](./webhooks.md). The Secret holds the shared secret in `token`. |
 | `podDisruptionBudget.enabled` | `false` | Create a `PodDisruptionBudget`; use with `replicaCount` > 1. |
-| `networkPolicy.enabled` / `.egressPorts` | `false` / `[443, 6443, 22]` | Restrict the operator to DNS and these ports. |
+| `networkPolicy.enabled` / `.egressPorts` | `false` / `[443, 6443, 22]` | Restrict the operator to DNS and these ports. `.metricsFrom` and `.receiverFrom` limit who can reach it. |
 | `tmpVolume.sizeLimit` | `2Gi` | Disk limit for git checkouts. |
 | `extraEnv` | `[]` | Extra environment variables, e.g. `HTTPS_PROXY`. |
 | `resources`, `podSecurityContext`, `securityContext` | hardened | Non-root, read-only rootfs, dropped caps, seccomp `RuntimeDefault`. |

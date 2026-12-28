@@ -2,8 +2,10 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"os"
+	"strings"
 
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
@@ -17,6 +19,7 @@ import (
 	"github.com/ozimakov/kohen/internal/config"
 	"github.com/ozimakov/kohen/internal/controller"
 	"github.com/ozimakov/kohen/internal/git"
+	"github.com/ozimakov/kohen/internal/receiver"
 	"github.com/ozimakov/kohen/internal/redact"
 	"github.com/ozimakov/kohen/internal/version"
 )
@@ -35,12 +38,14 @@ func main() {
 		enableLeader    bool
 		configPath      string
 		leaderNamespace string
+		receiverAddr    string
 	)
 	flag.StringVar(&metricsAddr, "metrics-bind-address", ":8080", "Address for the metrics endpoint.")
 	flag.StringVar(&probeAddr, "health-probe-bind-address", ":8081", "Address for the health probe endpoint.")
 	flag.BoolVar(&enableLeader, "leader-elect", false, "Enable leader election for HA.")
 	flag.StringVar(&leaderNamespace, "leader-election-namespace", "", "Namespace for the leader election lease (defaults to the pod namespace).")
 	flag.StringVar(&configPath, "config", "", "Path to the operator config file (SPEC §12).")
+	flag.StringVar(&receiverAddr, "receiver-bind-address", "", "Address for git push webhooks. Empty turns them off. Needs KOHEN_RECEIVER_SECRET.")
 	zapOpts := zap.Options{Development: false}
 	zapOpts.BindFlags(flag.CommandLine)
 	flag.Parse()
@@ -100,6 +105,23 @@ func main() {
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "setting up ConfigSync controller")
 		os.Exit(1)
+	}
+
+	if receiverAddr != "" {
+		webhookSecret := strings.TrimSpace(os.Getenv("KOHEN_RECEIVER_SECRET"))
+		if webhookSecret == "" {
+			setupLog.Error(errors.New("KOHEN_RECEIVER_SECRET is empty"), "setting up the webhook receiver")
+			os.Exit(1)
+		}
+		redactor.Add(webhookSecret)
+		if err := mgr.Add(&receiver.Receiver{
+			Client:  mgr.GetClient(),
+			Address: receiverAddr,
+			Secret:  []byte(webhookSecret),
+		}); err != nil {
+			setupLog.Error(err, "setting up the webhook receiver")
+			os.Exit(1)
+		}
 	}
 
 	if err := mgr.AddHealthzCheck("healthz", healthz.Ping); err != nil {

@@ -10,6 +10,8 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 - `spec.basePaths`: config that several apps or environments share. A file in
   `spec.path` replaces the shared one
+- [Sync on push](./docs/webhooks.md): an optional receiver for webhooks from GitHub,
+  GitLab, Gitea, Forgejo and Bitbucket (`receiver.enabled`)
 - A [quickstart](./docs/quickstart.md) that needs only a cluster, a
   [comparison](./docs/comparison.md) with other tools and how to
   [verify a release](./docs/install.md#verify-a-release)

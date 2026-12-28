@@ -47,13 +47,21 @@ metrics:
     # Extra labels, e.g. the ones your Prometheus selects on.
     labels: {}
 
+# Accepts push webhooks from git hosts, so that a sync does not wait for the next
+# poll. You make the Service reachable; see docs/webhooks.md.
+receiver:
+  enabled: false
+  # Secret in the release namespace, with the shared webhook secret in "token".
+  existingSecret: ""
+  port: 80
+
 # Useful with replicaCount > 1; the default never blocks a node drain.
 podDisruptionBudget:
   enabled: false
   maxUnavailable: 1
 
 # Lets the operator reach only DNS and the ports below, and be reached only on
-# the metrics port. Needs a CNI that enforces NetworkPolicy.
+# the metrics port, and the receiver port if enabled. Needs a CNI that enforces NetworkPolicy.
 networkPolicy:
   enabled: false
   # HTTPS git, SSH git, and the API server (443 and 6443 cover most clusters).
@@ -61,6 +69,8 @@ networkPolicy:
   egressPorts: [443, 6443, 22]
   # NetworkPolicy peers allowed to scrape metrics; empty allows all.
   metricsFrom: []
+  # NetworkPolicy peers allowed to send webhooks; empty allows all.
+  receiverFrom: []
 
 resources:
   requests:

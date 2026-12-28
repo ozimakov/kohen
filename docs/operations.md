@@ -46,6 +46,8 @@ kubectl annotate configsync/<name> -n <ns> \
   kohen.dev/sync-now="$(date +%s)" --overwrite
 ```
 
+To do this on every push, turn on the [webhook receiver](./webhooks.md).
+
 ## Pause a sync
 
 Freeze a workload's config during an incident or a migration:

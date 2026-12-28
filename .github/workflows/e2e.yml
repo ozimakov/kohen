@@ -51,8 +51,11 @@ jobs:
 
       - name: Install Kohen via Helm
         run: |
+          kubectl create namespace kohen-system
+          kubectl -n kohen-system create secret generic kohen-receiver --from-literal=token=e2e-webhook-token
           helm install kohen deploy/helm/kohen \
-            --namespace kohen-system --create-namespace \
+            --namespace kohen-system \
+            --set receiver.enabled=true --set receiver.existingSecret=kohen-receiver \
             --set image.repository=kohen \
             --set image.tag=e2e \
             --set image.pullPolicy=Never \

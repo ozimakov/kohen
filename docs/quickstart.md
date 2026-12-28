@@ -66,7 +66,8 @@ Every pod was replaced once, and each carries the version it runs in the
 `kohen.dev/config-sha` annotation.
 
 To try it with real commits, fork the repository, set `spec.source.url` to your fork
-and edit `index.html`. Kohen polls every 30 seconds.
+and edit `index.html`. Kohen polls every 30 seconds, or
+syncs at once with [webhooks](./webhooks.md).
 
 ## 5. Clean up
 

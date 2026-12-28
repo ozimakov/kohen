@@ -14,8 +14,8 @@ finds the project today would stop at, so they come before we tell people about 
 2. **"Where do I put config that all environments share?"** One `path` means copying
    common files into every environment. [`basePaths`](./docs/reference.md#shared-config) adds
    shared files, and a file in `path` replaces the shared one. No templating.
-3. **"Do I have to wait for a poll?"** Optional push webhooks from GitHub, GitLab and
-   others, off by default. Polling stays, so a lost webhook only costs time.
+3. **"Do I have to wait for a poll?"** An optional [receiver](./docs/webhooks.md) takes
+   push webhooks from GitHub, GitLab and others. Polling stays, so a lost webhook only costs time.
 4. **"Is it still alpha?"** The API has not changed incompatibly since 1.0 and is
    covered by the 1.x compatibility promise, but is called `v1alpha1`. Serve it as
    `v1beta1`, with `v1alpha1` still working.
