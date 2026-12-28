@@ -124,10 +124,11 @@ func (a *Applier) Apply(ctx context.Context, owner client.Object, obj client.Obj
 		return &Error{Reason: ReasonApplyFailed, Msg: "setting owner reference", Err: err}
 	}
 
-	// SSA: clear managed fields and resourceVersion so this is a pure apply.
-	obj.SetManagedFields(nil)
-	obj.SetResourceVersion("")
-	if err := a.client.Patch(ctx, obj, client.Apply,
+	u, err := toApplyObject(obj)
+	if err != nil {
+		return &Error{Reason: ReasonApplyFailed, Msg: "converting object", Err: err}
+	}
+	if err := a.client.Apply(ctx, client.ApplyConfigurationFromUnstructured(u),
 		client.FieldOwner(a.fieldManager), client.ForceOwnership); err != nil {
 		return &Error{Reason: ReasonApplyFailed, Msg: "server-side apply", Err: err}
 	}
@@ -188,6 +189,20 @@ func (a *Applier) PruneKind(ctx context.Context, owner client.Object, listGVK sc
 		return nil
 	}
 	return err
+}
+
+// toApplyObject converts obj to a pure apply payload: server-populated metadata
+// is dropped so Kohen never claims ownership of it.
+func toApplyObject(obj client.Object) (*unstructured.Unstructured, error) {
+	m, err := runtime.DefaultUnstructuredConverter.ToUnstructured(obj)
+	if err != nil {
+		return nil, err
+	}
+	u := &unstructured.Unstructured{Object: m}
+	u.SetManagedFields(nil)
+	u.SetResourceVersion("")
+	unstructured.RemoveNestedField(u.Object, "metadata", "creationTimestamp")
+	return u, nil
 }
 
 func (a *Applier) ensureGVK(obj client.Object) error {

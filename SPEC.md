@@ -775,7 +775,7 @@ troubleshooting table: *symptom → condition/reason → action*.
 
 ## 12. Technical Requirements
 
-- **T1** Go (current stable, ≥ 1.23); operator built on `controller-runtime`.
+- **T1** Go (current stable, ≥ 1.26); operator built on `controller-runtime`.
 - **T2** Maintained Go git library; shallow fetch / fetch-by-commit; fetches
   deduped by repo+commit across syncs.
 - **T3** All object writes via SSA with field manager `kohen` (plus

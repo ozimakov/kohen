@@ -6,15 +6,15 @@ SHELL := /usr/bin/env bash
 GO ?= go
 GOBIN ?= $(shell $(GO) env GOPATH)/bin
 
-GOLANGCI_LINT_VERSION ?= v1.61.0
+GOLANGCI_LINT_VERSION ?= v2.14.0
 GOLANGCI_LINT ?= $(GOBIN)/golangci-lint
 
-CONTROLLER_GEN_VERSION ?= v0.16.5
+CONTROLLER_GEN_VERSION ?= v0.23.0
 CONTROLLER_GEN ?= $(GOBIN)/controller-gen
 
-ENVTEST_VERSION ?= release-0.19
+ENVTEST_VERSION ?= release-0.25
 ENVTEST ?= $(GOBIN)/setup-envtest
-ENVTEST_K8S_VERSION ?= 1.31.0
+ENVTEST_K8S_VERSION ?= 1.37.0
 
 # Image names/tags for local e2e; overridable in CI.
 IMG ?= kohen:e2e
@@ -169,7 +169,7 @@ lint-fix: $(GOLANGCI_LINT) ## Run golangci-lint with --fix.
 	$(GOLANGCI_LINT) run --fix
 
 $(GOLANGCI_LINT):
-	GOBIN=$(GOBIN) $(GO) install github.com/golangci/golangci-lint/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
+	GOBIN=$(GOBIN) $(GO) install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
 
 .PHONY: verify
 verify: tidy vet build test verify-docs ## Run the full local verification suite.

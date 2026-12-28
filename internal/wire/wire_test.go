@@ -380,7 +380,8 @@ func TestWireSecretSurfaceCoexistsWithForeignListEntries(t *testing.T) {
 		{Name: "foreign-vol", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}},
 	}
 	d.TypeMeta = metav1.TypeMeta{APIVersion: "apps/v1", Kind: "Deployment"}
-	if err := env.Client.Patch(ctx, d, client.Apply, client.FieldOwner("argocd"), client.ForceOwnership); err != nil {
+	if err := env.Client.Patch(ctx, d, client.Apply, //nolint:staticcheck // typed SSA as a foreign manager would send it
+		client.FieldOwner("argocd"), client.ForceOwnership); err != nil {
 		t.Fatalf("simulated gitops apply: %v", err)
 	}
 
@@ -442,7 +443,8 @@ func TestWireCoexistsWithOtherManager(t *testing.T) {
 	// Another manager updates the image via SSA (like Argo CD ServerSideApply).
 	patch := deployment("app6", corev1.Container{Name: "main", Image: "nginx:2"})
 	patch.TypeMeta = metav1.TypeMeta{APIVersion: "apps/v1", Kind: "Deployment"}
-	if err := env.Client.Patch(ctx, patch, client.Apply, client.FieldOwner("argocd"), client.ForceOwnership); err != nil {
+	if err := env.Client.Patch(ctx, patch, client.Apply, //nolint:staticcheck // typed SSA as a foreign manager would send it
+		client.FieldOwner("argocd"), client.ForceOwnership); err != nil {
 		t.Fatalf("simulated gitops apply: %v", err)
 	}
 

@@ -17,7 +17,7 @@ import (
 var GroupVersion = schema.GroupVersion{Group: "kohen.dev", Version: "v1alpha1"}
 
 // SchemeBuilder registers the Kohen types with a runtime scheme.
-var SchemeBuilder = &scheme.Builder{GroupVersion: GroupVersion}
+var SchemeBuilder = &scheme.Builder{GroupVersion: GroupVersion} //nolint:staticcheck // part of the exported API
 
 // AddToScheme adds the Kohen types to a scheme.
 var AddToScheme = SchemeBuilder.AddToScheme
