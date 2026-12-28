@@ -176,19 +176,10 @@ func TestU3UpgradeFromRelease(t *testing.T) {
 		}
 		return d
 	}
-	before := deploy().Spec.Template
+	installed := deploy()
+	before := installed.Spec.Template
 
 	helmUpgrade(t)
-	eventually(t, 120*time.Second, "sync reconciled by the new operator", func() error {
-		got := &kohenv1alpha1.ConfigSync{}
-		if err := c.Get(ctx, key, got); err != nil {
-			return err
-		}
-		if len(got.Status.WiredWorkloads) == 0 { // only the new operator reports it
-			return fmt.Errorf("status = %+v", got.Status)
-		}
-		return nil
-	})
 	configSyncReady(t, c, key, 120*time.Second)
 	if after := deploy().Spec.Template; !equality.Semantic.DeepEqual(before, after) {
 		t.Errorf("upgrading from %s changed the pod template and restarted the workload:\nbefore %+v\nafter  %+v", from, before, after)
@@ -203,6 +194,10 @@ func TestU3UpgradeFromRelease(t *testing.T) {
 		return nil
 	})
 	configSyncReady(t, c, key, 120*time.Second)
+	// The new operator may have taken over only after the comparison above.
+	if got := deploy().Generation; got != installed.Generation+1 {
+		t.Errorf("%d workload updates since the upgrade, want only the one for the new config", got-installed.Generation)
+	}
 }
 
 // TestU3OperatorUninstall verifies helm uninstall removes the operator but

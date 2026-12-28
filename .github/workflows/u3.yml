@@ -262,7 +262,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
-      KOHEN_UPGRADE_FROM: 1.0.0-rc.1
+      KOHEN_UPGRADE_FROM: 1.0.0
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
