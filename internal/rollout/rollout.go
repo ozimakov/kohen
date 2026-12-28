@@ -14,7 +14,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"sort"
+	"maps"
+	"slices"
 	"strings"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -48,36 +49,85 @@ func ShortCommit(commit string) string {
 	return commit[:ShortCommitLen]
 }
 
-// SecretHashLen is the number of leading hex characters of the env-surfaced
-// secret-token hash used in the config version's "-sec:" component. Long enough
-// to be collision-resistant, short enough to stay readable in status/metadata.
-const SecretHashLen = 12
+// HashLen is the number of leading hex characters kept for the "cfg:" and
+// "sec:" components: long enough to be collision-resistant, short enough to stay
+// readable in status and metadata.
+const HashLen = 12
 
-// Version returns the config version for a resolved commit with no env-surfaced
-// secrets. The normative format is "git:<short-commit>" (R-CONS).
-func Version(commit string) string {
-	return "git:" + ShortCommit(commit)
+// ContentHash fingerprints rendered config. It depends only on keys and
+// contents, so commits that do not touch a sync's path leave it unchanged.
+// Entries are length-prefixed and typed so distinct trees cannot collide by
+// concatenation.
+func ContentHash(data map[string]string, binaryData map[string][]byte) string {
+	h := sha256.New()
+	entry := func(kind, key string, value []byte) {
+		fmt.Fprintf(h, "%s %d %s %d ", kind, len(key), key, len(value))
+		h.Write(value)
+	}
+	for _, k := range slices.Sorted(maps.Keys(data)) {
+		entry("text", k, []byte(data[k]))
+	}
+	for _, k := range slices.Sorted(maps.Keys(binaryData)) {
+		entry("binary", k, binaryData[k])
+	}
+	return hex.EncodeToString(h.Sum(nil))[:HashLen]
 }
 
-// VersionWithSecrets returns the config version extended with the env-surfaced
-// secret component when envTokens is non-empty:
+// Version returns the config version (R-CONS):
 //
-//	git:<short-commit>-sec:<hash of env-surfaced secret version tokens>
+//	git:<short-commit>-cfg:<content hash>[-sec:<hash of env-surfaced tokens>]
 //
-// per SPEC R-CONS. The tokens are sorted and joined before hashing so the
-// result is deterministic and independent of reference ordering. Only
-// env-surfaced tokens participate — file-surfaced rotation is delivered by
-// kubelet and MUST NOT change the version (R8.5). Tokens are metadata-derived,
-// never secret values (R8.10).
-func VersionWithSecrets(commit string, envTokens []string) string {
-	base := Version(commit)
+// The cfg and sec components identify what the workload consumes; the git
+// component records the commit that introduced it. Tokens are sorted before
+// hashing so the result is independent of reference order. Only env-surfaced
+// tokens participate: file-surfaced rotation is delivered by kubelet and MUST
+// NOT change the version (R8.5). Tokens are metadata-derived, never secret
+// values (R8.10).
+func Version(commit, contentHash string, envTokens []string) string {
+	v := "git:" + ShortCommit(commit) + "-cfg:" + contentHash
 	if len(envTokens) == 0 {
-		return base
+		return v
 	}
-	sorted := append([]string(nil), envTokens...)
-	sort.Strings(sorted)
+	sorted := slices.Sorted(slices.Values(envTokens))
 	sum := sha256.Sum256([]byte(strings.Join(sorted, "\x00")))
-	return base + "-sec:" + hex.EncodeToString(sum[:])[:SecretHashLen]
+	return v + "-sec:" + hex.EncodeToString(sum[:])[:HashLen]
+}
+
+// Effective returns the version the workload should carry: the current stamp
+// when it already identifies the same config and secrets as desired, otherwise
+// desired. A commit that leaves this sync's content untouched therefore keeps
+// the existing stamp and triggers no rollout (R-ROLLOUT.2).
+//
+// Stamps written before the cfg component existed are matched on the commit
+// instead, so upgrading the operator does not restart workloads.
+func Effective(stamp, desired string) string {
+	s, d := parseVersion(stamp), parseVersion(desired)
+	same := s.cfg != "" && s.cfg == d.cfg
+	if s.cfg == "" {
+		same = s.git != "" && s.git == d.git
+	}
+	if same && s.sec == d.sec {
+		return stamp
+	}
+	return desired
+}
+
+type versionParts struct{ git, cfg, sec string }
+
+func parseVersion(v string) versionParts {
+	var p versionParts
+	for _, part := range strings.Split(v, "-") {
+		name, value, _ := strings.Cut(part, ":")
+		switch name {
+		case "git":
+			p.git = value
+		case "cfg":
+			p.cfg = value
+		case "sec":
+			p.sec = value
+		}
+	}
+	return p
 }
 
 // StatefulSetSupported reports whether a StatefulSet's update strategy can be

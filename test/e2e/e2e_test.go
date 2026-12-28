@@ -441,6 +441,8 @@ func TestU1ConfigSyncJourney(t *testing.T) {
 		}
 		genAfterV2 = d.Generation
 	}
+	// Neither does a commit elsewhere in the shared config repo (R-CONS).
+	commitFile(t, ns, "gitserver", 18443, "other-service/app.yaml", "unrelated: true\n")
 	consistently(t, 20*time.Second, "no rollout without a config change", func() error {
 		d := &appsv1.Deployment{}
 		if err := c.Get(ctx, client.ObjectKey{Namespace: ns, Name: "demo"}, d); err != nil {

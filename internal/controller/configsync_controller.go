@@ -256,10 +256,10 @@ func (r *ConfigSyncReconciler) sync(ctx context.Context, cs *kohenv1alpha1.Confi
 	// Version and workload wiring / stamping. Env-surfaced secret tokens fold
 	// into the config version so their rotation triggers a rollout (R-CONS,
 	// R8.5); file-surfaced rotation does not.
-	version := rollout.VersionWithSecrets(res.Commit, decision.EnvTokens)
-	cs.Status.ConfigVersion = version
-	metrics.SetConfigVersion(cs.Namespace, cs.Name, version)
-	rolloutComplete := r.wireAndStamp(ctx, cs, cmName, version)
+	desired := rollout.Version(res.Commit, rollout.ContentHash(rendered.Data, rendered.BinaryData), decision.EnvTokens)
+	cs.Status.ConfigVersion = desired
+	rolloutComplete := r.wireAndStamp(ctx, cs, cmName, desired)
+	metrics.SetConfigVersion(cs.Namespace, cs.Name, cs.Status.ConfigVersion)
 
 	// Only once the workload is actually wired for this version do the resolved
 	// references count as established (R8.9): a resolution that never reached
@@ -280,11 +280,14 @@ func (r *ConfigSyncReconciler) sync(ctx context.Context, cs *kohenv1alpha1.Confi
 // setting WorkloadWired and RolloutComplete. Returns whether the rollout is
 // complete. Object sync continues even when the workload cannot be wired.
 //
+// The stamped version is kept when it already identifies the same config and
+// secrets as desired (rollout.Effective); status.configVersion follows it.
+//
 // When the desired version already matches the stamp, this function performs
 // **no workload write** (R-ROLLOUT.2, T3, A3): rollout:auto skips Wire entirely;
 // rollout:none still wires mounts (no pod-template stamp) but skips StampNoRestart
 // when the object annotation already matches.
-func (r *ConfigSyncReconciler) wireAndStamp(ctx context.Context, cs *kohenv1alpha1.ConfigSync, cmName, version string) bool {
+func (r *ConfigSyncReconciler) wireAndStamp(ctx context.Context, cs *kohenv1alpha1.ConfigSync, cmName, desired string) bool {
 	kind := cs.Spec.WorkloadRef.Kind
 	ns := cs.Namespace
 	name := cs.Spec.WorkloadRef.Name
@@ -333,6 +336,8 @@ func (r *ConfigSyncReconciler) wireAndStamp(ctx context.Context, cs *kohenv1alph
 			cs.Status.RolloutInProgress = false
 			return false
 		}
+		version := rollout.Effective(objStamp, desired)
+		cs.Status.ConfigVersion = version
 		if objStamp != version {
 			if err := rollout.StampNoRestart(ctx, r.Client, kind, ns, name, version); err != nil {
 				setCondition(cs, kohenv1alpha1.ConditionRolloutComplete, metav1.ConditionFalse, kohenv1alpha1.ReasonDegraded, r.redactMsg(err.Error()))
@@ -351,6 +356,8 @@ func (r *ConfigSyncReconciler) wireAndStamp(ctx context.Context, cs *kohenv1alph
 
 	// rollout: auto — skip the workload write when the stamp already matches
 	// (R-ROLLOUT.2 / T3 / A3). Still poll rollout progress for status.
+	version := rollout.Effective(currentStamp, desired)
+	cs.Status.ConfigVersion = version
 	if currentStamp == version {
 		metrics.RolloutsSkipped.Inc()
 		setCondition(cs, kohenv1alpha1.ConditionWorkloadWired, metav1.ConditionTrue, kohenv1alpha1.ReasonSynced, "owned fields merged")

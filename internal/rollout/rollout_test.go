@@ -1,6 +1,7 @@
 package rollout_test
 
 import (
+	"strings"
 	"testing"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -14,41 +15,59 @@ import (
 func ptr[T any](v T) *T { return &v }
 
 func TestVersion(t *testing.T) {
-	full := "0123456789abcdef0123456789abcdef01234567"
-	if got := rollout.Version(full); got != "git:0123456789ab" {
-		t.Fatalf("Version = %q, want git:0123456789ab", got)
+	const full = "0123456789abcdef0123456789abcdef01234567"
+	if got := rollout.Version(full, "cafe", nil); got != "git:0123456789ab-cfg:cafe" {
+		t.Fatalf("Version = %q", got)
 	}
-	if got := rollout.Version("abc"); got != "git:abc" {
-		t.Fatalf("Version(short) = %q, want git:abc", got)
+	if got := rollout.Version("abc", "cafe", nil); got != "git:abc-cfg:cafe" {
+		t.Fatalf("Version(short commit) = %q", got)
+	}
+
+	a := rollout.Version(full, "cafe", []string{"a=1", "b=2"})
+	if !strings.HasPrefix(a, "git:0123456789ab-cfg:cafe-sec:") {
+		t.Fatalf("Version(with secrets) = %q", a)
+	}
+	if b := rollout.Version(full, "cafe", []string{"b=2", "a=1"}); a != b {
+		t.Errorf("version depends on token order: %q vs %q", a, b)
+	}
+	if b := rollout.Version(full, "cafe", []string{"a=1", "b=3"}); a == b {
+		t.Errorf("version unchanged after a token changed: %q", a)
 	}
 }
 
-func TestVersionWithSecrets(t *testing.T) {
-	commit := "0123456789abcdef0123456789abcdef01234567"
-	base := rollout.Version(commit)
-
-	// No env tokens ⇒ identical to Version (file-only / no secrets, R8.5).
-	if got := rollout.VersionWithSecrets(commit, nil); got != base {
-		t.Fatalf("empty tokens = %q, want %q", got, base)
+func TestContentHash(t *testing.T) {
+	base := rollout.ContentHash(map[string]string{"a": "1", "b": "2"}, nil)
+	if got := rollout.ContentHash(map[string]string{"b": "2", "a": "1"}, nil); got != base {
+		t.Errorf("hash is not deterministic: %q vs %q", got, base)
 	}
-
-	// Env tokens ⇒ base + "-sec:<hash>" with the documented length.
-	got := rollout.VersionWithSecrets(commit, []string{"db=tok1"})
-	prefix := base + "-sec:"
-	if len(got) != len(prefix)+rollout.SecretHashLen || got[:len(prefix)] != prefix {
-		t.Fatalf("VersionWithSecrets = %q, want %s<%d hex>", got, prefix, rollout.SecretHashLen)
+	for name, other := range map[string]string{
+		"value changed":    rollout.ContentHash(map[string]string{"a": "1", "b": "3"}, nil),
+		"key removed":      rollout.ContentHash(map[string]string{"a": "1"}, nil),
+		"boundary shifted": rollout.ContentHash(map[string]string{"a": "1b", "": "2"}, nil),
+		"text vs binary":   rollout.ContentHash(map[string]string{"a": "1"}, map[string][]byte{"b": []byte("2")}),
+	} {
+		if other == base {
+			t.Errorf("%s: hash did not change", name)
+		}
 	}
+}
 
-	// Deterministic and order-independent.
-	a := rollout.VersionWithSecrets(commit, []string{"a=1", "b=2"})
-	b := rollout.VersionWithSecrets(commit, []string{"b=2", "a=1"})
-	if a != b {
-		t.Errorf("token order changed the version: %q vs %q", a, b)
-	}
-
-	// Different tokens ⇒ different version (rotation advances it).
-	if rollout.VersionWithSecrets(commit, []string{"db=tok1"}) == rollout.VersionWithSecrets(commit, []string{"db=tok2"}) {
-		t.Errorf("distinct tokens must produce distinct versions")
+func TestEffective(t *testing.T) {
+	for name, tc := range map[string]struct{ stamp, desired, want string }{
+		"never stamped":                {"", "git:a-cfg:1", "git:a-cfg:1"},
+		"unrelated commit":             {"git:a-cfg:1", "git:b-cfg:1", "git:a-cfg:1"},
+		"content changed":              {"git:a-cfg:1", "git:b-cfg:2", "git:b-cfg:2"},
+		"path changed, same commit":    {"git:a-cfg:1", "git:a-cfg:2", "git:a-cfg:2"},
+		"secret rotated":               {"git:a-cfg:1-sec:x", "git:a-cfg:1-sec:y", "git:a-cfg:1-sec:y"},
+		"secret added":                 {"git:a-cfg:1", "git:a-cfg:1-sec:y", "git:a-cfg:1-sec:y"},
+		"unrelated commit with secret": {"git:a-cfg:1-sec:x", "git:b-cfg:1-sec:x", "git:a-cfg:1-sec:x"},
+		"legacy stamp, same commit":    {"git:a", "git:a-cfg:1", "git:a"},
+		"legacy stamp, new commit":     {"git:a", "git:b-cfg:1", "git:b-cfg:1"},
+		"foreign stamp":                {"whatever", "git:a-cfg:1", "git:a-cfg:1"},
+	} {
+		if got := rollout.Effective(tc.stamp, tc.desired); got != tc.want {
+			t.Errorf("%s: Effective(%q, %q) = %q, want %q", name, tc.stamp, tc.desired, got, tc.want)
+		}
 	}
 }
 
