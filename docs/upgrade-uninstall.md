@@ -115,7 +115,7 @@ kubectl delete configsync <name> -n <namespace>
 
 ## Releases
 
-Tagged releases (`v*`) publish via
+Releases (`v*`) are published by
 [`.github/workflows/release.yml`](../.github/workflows/release.yml):
 
 | Artifact | Location |
@@ -128,27 +128,19 @@ Tagged releases (`v*`) publish via
 
 ### Cut a release
 
-Publishing is driven by a **GitHub Release** (not a bare tag push). Creating /
-publishing the release runs [`.github/workflows/release.yml`](../.github/workflows/release.yml),
-which builds the image, pushes the chart, signs artifacts, and **attaches**
-files to that same release.
+Merge a pull request to `main` that sets the new version. Merging releases it, so
+wait for green checks first.
 
-```bash
-# 1) Rehearse packaging (Actions → Release → dry_run=true), or locally:
-make release-package VERSION=1.0.0-rc.1
+1. Set `version` and `appVersion` in `deploy/helm/kohen/Chart.yaml`, the version in
+   the install commands, and a `## [<version>]` section in `CHANGELOG.md`, which
+   becomes the release notes. `make release-package VERSION=<version>` packages
+   locally; the pull request does a dry run of the whole workflow.
+2. Merge. The workflow builds, pushes and signs the image and chart, then creates
+   the tag and the GitHub Release.
 
-# 2) Publish a GitHub Release for the tag (UI or CLI). Example with gh:
-git checkout main && git pull
-gh release create v1.0.0-rc.1 \
-  --title "v1.0.0-rc.1" \
-  --notes-file dist/release-notes.md \
-  --prerelease \
-  --target main
-# → triggers the Release workflow; assets appear on the release when it finishes.
-```
-
-Or in the GitHub UI: **Releases → Draft a new release →** choose/create tag
-`v1.0.0-rc.1` → **Publish release**.
+If a run fails, re-run it, or merge a fix to the workflow: a version whose GitHub
+Release has no `SHA256SUMS` is completed by the next run, from its tag if there is
+one. Publishing a GitHub Release by hand starts the same workflow.
 
 Prerelease releases (checkbox or `--prerelease`, or SemVer pre-release tags
 like `-rc.1`) do **not** move the image `:latest` tag.

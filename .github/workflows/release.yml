@@ -1,16 +1,29 @@
 # SemVer release pipeline.
 #
-# Primary trigger: publish a GitHub Release (UI / `gh release create`).
-# That event supplies the tag; this workflow builds, pushes, signs, and
-# attaches artifacts to THAT release.
+# Merging a new `version` in deploy/helm/kohen/Chart.yaml to main releases it: the
+# image and chart are built, pushed and signed, and last of all the GitHub Release
+# with its tag is created. Publishing a GitHub Release by hand works too.
 #
-# Rehearse packaging without publishing:
-#   Actions → Release → Run workflow → version=1.0.0-rc.1, dry_run=true
+# A version is complete once its GitHub Release has SHA256SUMS. An incomplete one is
+# finished by the next run, from its tag if that exists already.
 name: Release
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - deploy/helm/kohen/Chart.yaml
+      - .github/workflows/release.yml
   release:
     types: [published]
+  # Dry run on changes to the release process, so that it does not first fail on
+  # a real release. GitHub resolves every action, also those of skipped steps.
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - scripts/package-release.sh
+      - scripts/validate-release-tag.sh
+      - deploy/helm/kohen/Chart.yaml
   workflow_dispatch:
     inputs:
       version:
@@ -24,65 +37,91 @@ on:
         default: true
 
 permissions:
-  contents: write
-  packages: write
-  id-token: write
-  attestations: write
+  contents: read
 
 concurrency:
-  # One publish at a time per tag / dispatch run.
-  group: release-${{ github.event.release.tag_name || inputs.version || github.ref }}
+  # One publish at a time; dry runs do not wait for it.
+  group: release-${{ github.event_name == 'pull_request' && github.ref || 'publish' }}
   cancel-in-progress: false
 
 jobs:
+  plan:
+    name: Plan release
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      prerelease: ${{ steps.plan.outputs.prerelease }}
+      ref: ${{ steps.plan.outputs.ref }}
+      dry_run: ${{ steps.plan.outputs.dry_run }}
+      run: ${{ steps.plan.outputs.run }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Resolve version
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          RELEASE_PRE: ${{ github.event.release.prerelease }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          dry_run=false
+          case "$EVENT" in
+            release) raw="$RELEASE_TAG" ;;
+            workflow_dispatch) raw="$INPUT_VERSION"; dry_run="$INPUT_DRY_RUN" ;;
+            *) raw="$(sed -n 's/^version: //p' deploy/helm/kohen/Chart.yaml)" ;;
+          esac
+          if [[ "$EVENT" == pull_request ]]; then dry_run=true; fi
+          resolved="$(bash scripts/validate-release-tag.sh "$raw")"
+          eval "$resolved"
+          if [[ "$RELEASE_PRE" == true ]]; then prerelease=true; fi
+
+          tag="v${version}"
+          if [[ "$EVENT" == release ]]; then tag="$RELEASE_TAG"; fi
+          ref="$GITHUB_SHA"
+          if [[ "$dry_run" == false && -n "$(git ls-remote origin "refs/tags/${tag}")" ]]; then ref="$tag"; fi
+
+          run=true
+          if [[ "$dry_run" == false ]]; then
+            releases="$(gh release list --limit 1000 --json tagName --jq '.[].tagName')"
+            if grep -qxF "$tag" <<<"$releases"; then
+              assets="$(gh release view "$tag" --json assets --jq '.assets[].name')"
+              if grep -qxF SHA256SUMS <<<"$assets"; then run=false; fi
+            fi
+          fi
+          {
+            echo "version=${version}"
+            echo "prerelease=${prerelease}"
+            echo "ref=${ref}"
+            echo "dry_run=${dry_run}"
+            echo "run=${run}"
+          } | tee -a "$GITHUB_OUTPUT"
+
   release:
     name: Build & publish
+    needs: plan
+    if: needs.plan.outputs.run == 'true'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+      attestations: write
     env:
       IMAGE: ghcr.io/${{ github.repository }}
     steps:
       - uses: actions/checkout@v7
         with:
-          # Release events check out the tag commit; fetch history for notes.
           fetch-depth: 0
-          ref: ${{ github.event.release.tag_name || github.sha }}
+          ref: ${{ needs.plan.outputs.ref }}
 
-      - name: Resolve version
-        id: meta
+      - name: Resolve commit
+        id: commit
         run: |
-          set -euo pipefail
-          case "${{ github.event_name }}" in
-            release)
-              RAW="${{ github.event.release.tag_name }}"
-              DRY_RUN="false"
-              # Honor the Release UI prerelease checkbox when set.
-              UI_PRE="${{ github.event.release.prerelease }}"
-              ;;
-            workflow_dispatch)
-              RAW="${{ inputs.version }}"
-              DRY_RUN="${{ inputs.dry_run }}"
-              UI_PRE=""
-              ;;
-            *)
-              echo "error: unsupported event ${{ github.event_name }}" >&2
-              exit 1
-              ;;
-          esac
-          eval "$(bash scripts/validate-release-tag.sh "${RAW}")"
-          # Prefer the GitHub Release prerelease flag when present.
-          if [[ "${UI_PRE}" == "true" ]]; then
-            prerelease=true
-          elif [[ "${UI_PRE}" == "false" ]]; then
-            prerelease=false
-          fi
-          {
-            echo "version=${version}"
-            echo "tag=v${version}"
-            echo "prerelease=${prerelease}"
-            echo "dry_run=${DRY_RUN}"
-            echo "commit=$(git rev-parse --short=12 HEAD)"
-          } | tee -a "$GITHUB_OUTPUT"
-          echo "Resolved version=${version} tag=v${version} prerelease=${prerelease} dry_run=${DRY_RUN}"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "short=$(git rev-parse --short=12 HEAD)" >> "$GITHUB_OUTPUT"
 
       - uses: azure/setup-helm@v5
         with:
@@ -93,12 +132,12 @@ jobs:
           IMAGE_REPO: ${{ env.IMAGE }}
         run: |
           set -euo pipefail
-          bash scripts/package-release.sh "${{ steps.meta.outputs.version }}" dist
+          bash scripts/package-release.sh "${{ needs.plan.outputs.version }}" dist
 
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: kohen-${{ steps.meta.outputs.version }}
+          name: kohen-${{ needs.plan.outputs.version }}
           path: |
             dist/*.tgz
             dist/manifests/**
@@ -109,13 +148,13 @@ jobs:
       # ----- publish path (skipped on dry_run) -----
 
       - uses: docker/setup-qemu-action@v4
-        if: steps.meta.outputs.dry_run != 'true'
+        if: needs.plan.outputs.dry_run != 'true'
 
       - uses: docker/setup-buildx-action@v4
-        if: steps.meta.outputs.dry_run != 'true'
+        if: needs.plan.outputs.dry_run != 'true'
 
       - uses: docker/login-action@v4
-        if: steps.meta.outputs.dry_run != 'true'
+        if: needs.plan.outputs.dry_run != 'true'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -123,17 +162,17 @@ jobs:
 
       - name: Docker metadata
         id: docker_meta
-        if: steps.meta.outputs.dry_run != 'true'
+        if: needs.plan.outputs.dry_run != 'true'
         uses: docker/metadata-action@v6
         with:
           images: ${{ env.IMAGE }}
           tags: |
-            type=raw,value=${{ steps.meta.outputs.version }}
-            type=raw,value=latest,enable=${{ steps.meta.outputs.prerelease != 'true' }}
+            type=raw,value=${{ needs.plan.outputs.version }}
+            type=raw,value=latest,enable=${{ needs.plan.outputs.prerelease != 'true' }}
 
       - name: Build & push operator image
         id: build
-        if: steps.meta.outputs.dry_run != 'true'
+        if: needs.plan.outputs.dry_run != 'true'
         uses: docker/build-push-action@v7
         with:
           context: .
@@ -143,26 +182,26 @@ jobs:
           tags: ${{ steps.docker_meta.outputs.tags }}
           labels: ${{ steps.docker_meta.outputs.labels }}
           build-args: |
-            VERSION=${{ steps.meta.outputs.version }}
-            COMMIT=${{ steps.meta.outputs.commit }}
+            VERSION=${{ needs.plan.outputs.version }}
+            COMMIT=${{ steps.commit.outputs.short }}
           sbom: true
           provenance: mode=max
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
       - name: Push Helm chart (OCI)
-        if: steps.meta.outputs.dry_run != 'true'
+        if: needs.plan.outputs.dry_run != 'true'
         run: |
           set -euo pipefail
-          helm push "dist/kohen-${{ steps.meta.outputs.version }}.tgz" \
+          helm push "dist/kohen-${{ needs.plan.outputs.version }}.tgz" \
             "oci://${{ env.IMAGE }}/charts"
 
       - name: Install cosign
-        if: steps.meta.outputs.dry_run != 'true'
-        uses: sigstore/cosign-installer@v4
+        if: needs.plan.outputs.dry_run != 'true'
+        uses: sigstore/cosign-installer@v4.1.4 # publishes no moving major tag
 
       - name: Sign image (keyless, by digest)
-        if: steps.meta.outputs.dry_run != 'true'
+        if: needs.plan.outputs.dry_run != 'true'
         env:
           COSIGN_YES: "true"
         run: |
@@ -175,43 +214,27 @@ jobs:
           cosign sign --yes "${{ env.IMAGE }}@${DIGEST}"
 
       - name: Sign Helm chart (keyless)
-        if: steps.meta.outputs.dry_run != 'true'
+        if: needs.plan.outputs.dry_run != 'true'
         env:
           COSIGN_YES: "true"
         run: |
           set -euo pipefail
-          cosign sign --yes "${{ env.IMAGE }}/charts/kohen:${{ steps.meta.outputs.version }}"
+          cosign sign --yes "${{ env.IMAGE }}/charts/kohen:${{ needs.plan.outputs.version }}"
 
-      - name: Attach artifacts to GitHub Release
-        if: steps.meta.outputs.dry_run != 'true' && github.event_name == 'release'
+      # Last, so that a GitHub Release always points to artifacts that exist.
+      - name: Create or complete the GitHub Release
+        if: needs.plan.outputs.dry_run != 'true'
         uses: softprops/action-gh-release@v3
         with:
-          # Target the release that triggered this run (do not create a new one).
-          tag_name: ${{ github.event.release.tag_name }}
+          tag_name: ${{ github.event.release.tag_name || format('v{0}', needs.plan.outputs.version) }}
+          target_commitish: ${{ steps.commit.outputs.sha }}
+          prerelease: ${{ needs.plan.outputs.prerelease == 'true' }}
           files: |
             dist/*.tgz
             dist/manifests/kohen.yaml
             dist/manifests/kohen-namespaced.yaml
             dist/SHA256SUMS
-          # Keep any notes written in the Release UI; append install blurb.
+          # Keeps notes written by hand.
           append_body: true
           body_path: dist/release-notes.md
           fail_on_unmatched_files: true
-
-      - name: Create GitHub Release (dispatch publish only)
-        # workflow_dispatch with dry_run=false: create/update the release for the tag.
-        if: steps.meta.outputs.dry_run != 'true' && github.event_name == 'workflow_dispatch'
-        uses: softprops/action-gh-release@v3
-        with:
-          tag_name: ${{ steps.meta.outputs.tag }}
-          name: ${{ steps.meta.outputs.tag }}
-          body_path: dist/release-notes.md
-          draft: false
-          prerelease: ${{ steps.meta.outputs.prerelease == 'true' }}
-          generate_release_notes: true
-          fail_on_unmatched_files: true
-          files: |
-            dist/*.tgz
-            dist/manifests/kohen.yaml
-            dist/manifests/kohen-namespaced.yaml
-            dist/SHA256SUMS
