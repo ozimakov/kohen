@@ -155,6 +155,7 @@ Every feature currently shipped.
 | `wiring.mountPath` | string | `/etc/kohen/config` | Mount path for the config volume. Never uses `subPath` (so live updates work). |
 | `rollout` | `auto` \| `none` | `auto` | See [rollout modes](#rollout-modes). |
 | `sync.interval` | duration | `30s` | Polling interval between reconciles; 5s at least. |
+| `suspend` | bool | `false` | Stop syncing and leave the `ConfigMap` and workload as they are. |
 | `secretRefs[]` | list (max 32) | — | Secrets the config references, surfaced as files or env vars. See [secret references](#secret-references). |
 | `secretRefs[].name` | DNS-1123 ≤50 | — | Stable reference name (status/events key). |
 | `secretRefs[].surface.rolloutOnRotate` | bool | `true` | When `surface.as=env`, whether secret rotation advances the config version and rolls the workload. Ignored for `as: file` (kubelet delivers in place). |

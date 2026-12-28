@@ -6,6 +6,12 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `spec.suspend` pauses a sync without deleting it: nothing is fetched or changed,
+  and `Ready` reports `Unknown/Suspended`. `kubectl get configsync` shows the
+  reason of the `Ready` condition
+
 ## [1.0.0] — 2026-12-28
 
 First stable release. The API group/version is `kohen.dev/v1alpha1` (see

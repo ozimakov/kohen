@@ -46,6 +46,18 @@ kubectl annotate configsync/<name> -n <ns> \
   kohen.dev/sync-now="$(date +%s)" --overwrite
 ```
 
+## Pause a sync
+
+Freeze a workload's config during an incident or a migration:
+
+```bash
+kubectl patch configsync/<name> -n <ns> --type=merge -p '{"spec":{"suspend":true}}'
+```
+
+Kohen then fetches and changes nothing, and `Ready` is `Unknown/Suspended`. Set
+`suspend` to `false` to resume. To stop rollouts but keep the `ConfigMap` up to
+date, use `rollout: none` instead.
+
 ## Pin / rollback
 
 Point `spec.source.ref` at a tag or commit SHA:

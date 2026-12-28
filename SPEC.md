@@ -709,6 +709,7 @@ spec:
   rollout: auto                          # auto (default) | none
   sync:
     interval: 30s                        # default
+  suspend: false                         # default; true = touch nothing (R11.5)
   secretRefs:                            # optional (§8)
     - name: db-password
       backend: externalSecret            # externalSecret | nativeSecret (v1)
@@ -766,14 +767,17 @@ chars. The CRD shortName is `cs` (category `kohen`).
 - **R11.3** Deletion (finalizer): prune Kohen-owned objects and unwire owned
   workload fields **and** retract both field managers' stamps (`kohen` +
   `kohen-stamp`) (R-WIRE.6); never delete the workload or un-owned secrets.
-- **R11.4** Printer columns: `READY`, `SOURCE-COMMIT`, `CONFIG-VERSION`,
-  `WORKLOAD-VERSION`, `AGE`.
+- **R11.4** Printer columns: `READY`, `REASON`, `SOURCE-COMMIT`,
+  `CONFIG-VERSION`, `WORKLOAD-VERSION`, `AGE`.
+- **R11.5** With `spec.suspend: true` Kohen MUST NOT fetch, apply, prune, wire or
+  stamp, and reports `Ready=Unknown/Suspended`. A suspended sync still holds its
+  workload (R-SINGLETON) and still cleans up on deletion (R11.3).
 
 ### 11.4 Conditions contract
 
 | Type | Meaning | Example reasons |
 | --- | --- | --- |
-| `Ready` | Overall: desired version fully applied, wired, converged | `Synced`, `Progressing`, `Degraded` |
+| `Ready` | Overall: desired version fully applied, wired, converged | `Synced`, `Progressing`, `Degraded`, `Suspended` |
 | `Fetched` | Git fetch/resolve of `spec.source` succeeded | `FetchFailed`, `AuthFailed`, `SourceNotAllowed`, `PathNotFound` |
 | `Rendered` | Config rendered within limits | `Oversize`, `TreeSafetyViolation`, `InvalidKey`, `KeyConflict` |
 | `ManifestsApplied` | Apply-if-present secret manifests from git | `ManifestKindNotAllowed`, `ManifestNamespaceViolation`, `StoreNotAllowed`, `ManifestInvalid`, `ManifestApplyFailed` |
