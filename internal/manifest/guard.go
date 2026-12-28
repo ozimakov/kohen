@@ -41,11 +41,11 @@ func GuardReasonOf(err error) (GuardReason, bool) {
 }
 
 // Guard enforces the apply-if-present guard rails (SPEC R-AUTH.4/R-AUTH.5,
-// TM2/TM3): only namespaced allow-listed kinds (v1: ExternalSecret) may be
+// TM2/TM3): only namespaced allow-listed kinds (ExternalSecret, SealedSecret) may be
 // applied, an applied object may not target another namespace, and — when an
 // allow-list is configured — its secretStoreRef name must be permitted. A
 // cluster-scoped secret CR (no namespace field on its schema) is never
-// applicable because only ExternalSecret (namespaced) is allow-listed.
+// applicable because only namespaced kinds are allow-listed.
 type Guard struct {
 	// Namespace is the ConfigSync's namespace; applied objects must live here.
 	Namespace string
@@ -58,11 +58,12 @@ type Guard struct {
 // *GuardError on violation.
 func (g Guard) Check(u *unstructured.Unstructured) error {
 	gvk := u.GroupVersionKind()
-	if gvk.Kind != ExternalSecretKind || gvk.Group != ExternalSecretsGroup {
+	sealed := gvk.Kind == SealedSecretKind && gvk.Group == SealedSecretsGroup
+	if !sealed && (gvk.Kind != ExternalSecretKind || gvk.Group != ExternalSecretsGroup) {
 		return &GuardError{
 			Reason: ReasonKindNotAllowed,
-			Msg: fmt.Sprintf("manifest %s/%s is not an allow-listed kind (only %s.%s may be applied)",
-				gvk.GroupVersion().String(), gvk.Kind, ExternalSecretKind, ExternalSecretsGroup),
+			Msg: fmt.Sprintf("manifest %s/%s is not an allow-listed kind (only %s.%s and %s.%s may be applied)",
+				gvk.GroupVersion().String(), gvk.Kind, ExternalSecretKind, ExternalSecretsGroup, SealedSecretKind, SealedSecretsGroup),
 		}
 	}
 	if u.GetName() == "" {
@@ -77,7 +78,8 @@ func (g Guard) Check(u *unstructured.Unstructured) error {
 				u.GetName(), ns, g.Namespace),
 		}
 	}
-	if len(g.StoreAllowList) > 0 {
+	// A SealedSecret carries its own ciphertext and reads from no store.
+	if len(g.StoreAllowList) > 0 && !sealed {
 		stores, hasGenerator := collectStoreRefs(u)
 		// A generator source has no store to allow-list; when a store policy is
 		// in force it cannot be verified, so fail closed (R-AUTH.4).

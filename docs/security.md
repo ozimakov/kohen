@@ -128,7 +128,7 @@ The Helm chart installs least-privilege rules (see
 - `configsyncs` — full reconcile verbs
 - `configmaps` — create/update owned maps
 - `secrets` — get/list/watch (referenced material)
-- `externalsecrets` — apply-if-present lifecycle
+- `externalsecrets`, `sealedsecrets` — apply-if-present lifecycle
 - `deployments`, `statefulsets`, `daemonsets` — get/list/watch/patch (SSA merge only)
 - `events` — emit user-visible events
 

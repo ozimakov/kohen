@@ -62,6 +62,9 @@ const (
 	ReasonStoreNotAllowed            = "StoreNotAllowed"
 	ReasonManifestInvalid            = "ManifestInvalid"
 	ReasonManifestApplyFailed        = "ManifestApplyFailed"
+	// ReasonManifestNotReady: applied, but its controller has not produced the
+	// Secret (SealedSecret not observed or not decryptable).
+	ReasonManifestNotReady = "ManifestNotReady"
 
 	// WorkloadWired reasons.
 	ReasonWorkloadNotFound    = "WorkloadNotFound"

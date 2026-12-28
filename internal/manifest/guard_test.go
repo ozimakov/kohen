@@ -154,3 +154,24 @@ func TestGuardRejectsNameless(t *testing.T) {
 		t.Fatalf("reason = %v, want ManifestInvalid (err %v)", r, err)
 	}
 }
+
+// TestGuardSealedSecret: allowed without a store, but bound to the namespace.
+func TestGuardSealedSecret(t *testing.T) {
+	g := manifest.Guard{Namespace: "team-a", StoreAllowList: []string{"vault"}}
+	u := &unstructured.Unstructured{}
+	u.SetAPIVersion("bitnami.com/v1alpha1")
+	u.SetKind("SealedSecret")
+	u.SetName("db")
+	if err := g.Check(u); err != nil {
+		t.Errorf("SealedSecret rejected: %v", err)
+	}
+	u.SetNamespace("team-b")
+	if r, _ := manifest.GuardReasonOf(g.Check(u)); r != manifest.ReasonNamespaceViolation {
+		t.Errorf("reason = %v, want NamespaceViolation", r)
+	}
+	u.SetNamespace("")
+	u.SetAPIVersion("example.com/v1alpha1")
+	if r, _ := manifest.GuardReasonOf(g.Check(u)); r != manifest.ReasonKindNotAllowed {
+		t.Errorf("foreign group: reason = %v, want KindNotAllowed", r)
+	}
+}

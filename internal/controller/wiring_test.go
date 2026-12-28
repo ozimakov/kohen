@@ -295,6 +295,9 @@ func TestLongErrorReachesStatus(t *testing.T) {
 	reconcileN(t, r, key, 1)
 	if got := condStatus(getCS(t, env, key), kohenv1alpha1.ConditionFetched); got != metav1.ConditionFalse {
 		t.Errorf("Fetched = %q after a long error", got)
+	}
+}
+
 // TestDaemonSetTarget: a DaemonSet is wired, stamped, tracked and released like
 // the other kinds.
 func TestDaemonSetTarget(t *testing.T) {

@@ -180,7 +180,8 @@ The canonical user-facing copy of this table lives in the
   Kohen MUST NOT store, encrypt, generate, or rotate secret material.
 - **G3 — v1 secret backends.** v1 MUST support **External Secrets Operator**
   (primary; also the documented path for Vault/AWS/GCP/Azure) and **native
-  `Secret`**. Sealed Secrets SHOULD follow in v1.1. Direct Vault
+  `Secret`**. Sealed Secrets are
+  supported since v1.1. Direct Vault
   (injector/CSI) and Secrets Store CSI integration are deferred (§19) — their
   mechanics cannot satisfy the v1 readiness contract (R8.9).
 - **G4** Support a **multi-environment** repository model (dev/staging/prod)
@@ -223,7 +224,7 @@ operator), **external attacker** (network), **compromised operator pod**.
 | # | Threat | Control |
 | --- | --- | --- |
 | TM1 | A `ConfigSync` creator wires namespace `Secret`s into a pod they control (confused deputy) | **R-AUTH.1**: creating a `ConfigSync` is security-equivalent to creating a Pod (pods can already mount any namespace Secret). RBAC for `configsyncs` MUST be granted accordingly and this MUST be documented. Optional tightening: operator-level policy restricting referable `Secret`s per namespace (R-AUTH.2). |
-| TM2 | A `ConfigSync` points at an attacker-controlled git repo; committed `ExternalSecret`s pull from permissive stores | **R-AUTH.3**: optional (recommended-on) operator-level **git source allow-list**; syncs to non-allowed URLs fail closed. **R-AUTH.4**: applied manifests are restricted to namespaced, allow-listed kinds (`ExternalSecret`; `SealedSecret` in v1.1) and, when configured, an allow-list of `secretStoreRef` names. Cluster-scoped secret CRs MUST never be applied from a namespaced path. |
+| TM2 | A `ConfigSync` points at an attacker-controlled git repo; committed `ExternalSecret`s pull from permissive stores | **R-AUTH.3**: optional (recommended-on) operator-level **git source allow-list**; syncs to non-allowed URLs fail closed. **R-AUTH.4**: applied manifests are restricted to namespaced, allow-listed kinds (`ExternalSecret`, `SealedSecret`) and, when configured, an allow-list of `secretStoreRef` names. Cluster-scoped secret CRs MUST never be applied from a namespaced path. |
 | TM3 | Cross-namespace reach (wire ns-A secrets into ns-B workloads) | **R-AUTH.5**: `workloadRef`, target `ConfigMap`, and all resolved `Secret`s MUST be in the `ConfigSync`'s namespace. No cross-namespace mode in v1 (CEL-enforced). |
 | TM4 | Git-credential theft via `authSecretRef` pointing at arbitrary Secrets | **R-AUTH.6**: `authSecretRef` MUST reference a `Secret` labeled `kohen.dev/git-credential: "true"` (reconcile-time fail-closed; CEL cannot cross-object lookup). |
 | TM5 | SSRF via `source.url` (metadata endpoints, internal hosts) | **R-AUTH.7**: scheme allow-list (`https`, `ssh`); loopback, link-local and metadata addresses blocked when connecting, so DNS rebinding does not bypass the check; every redirect hop is held to the same rules and to the **source allow-list** (R-AUTH.3). |
@@ -454,7 +455,7 @@ second config surface and precedence rules.
 - **R7.5 (tree safety).** Keys MUST be relative and normalized; `..`, absolute
   paths, and symlinks resolving outside `path` MUST be rejected (fail closed).
 - **R7.6 (exclusions).** Files that Kohen consumes as apply-if-present
-  manifests (recognized `ExternalSecret`, and `SealedSecret` in v1.1) and
+  manifests (recognized `ExternalSecret` and `SealedSecret`) and
   reserved `kohen.*` files are excluded from `ConfigMap` keys. **v1.0
   implementation:** any Kubernetes-shaped YAML under the path is excluded from
   ConfigMap keys; a non-`ExternalSecret` manifest fails the sync closed (users
@@ -516,8 +517,11 @@ For each reference:
 | `externalSecret` (**primary**) | ESO syncs from Vault/AWS/GCP/Azure/… via an `ExternalSecret` | Apply the `ExternalSecret` from git if present (else await it); gate on `Ready` per R8.9; wire the target `Secret` |
 | `nativeSecret` | Created out-of-band (another controller, cert-manager, kubectl) | Await existence + required keys; wire it |
 
-**Vault** is supported **via ESO** (documented decision tree). Sealed Secrets
-(v1.1), Vault injector/CSI, and Secrets Store CSI are deferred (§19): the
+**Vault** is supported **via ESO** (documented decision tree). **Sealed
+Secrets** are applied from git like an `ExternalSecret` and referenced as
+`nativeSecret`; Kohen waits until the controller has observed and unsealed the
+applied generation (`ManifestsApplied=False/ManifestNotReady` until then).
+Vault injector/CSI and Secrets Store CSI are deferred (§19): the
 injector/CSI paths have no operator-visible readiness signal and cannot honor
 the v1 fail-closed contract (R8.9).
 
@@ -780,7 +784,7 @@ chars. The CRD shortName is `cs` (category `kohen`).
 | `Ready` | Overall: desired version fully applied, wired, converged | `Synced`, `Progressing`, `Degraded`, `Suspended` |
 | `Fetched` | Git fetch/resolve of `spec.source` succeeded | `FetchFailed`, `AuthFailed`, `SourceNotAllowed`, `PathNotFound` |
 | `Rendered` | Config rendered within limits | `Oversize`, `TreeSafetyViolation`, `InvalidKey`, `KeyConflict` |
-| `ManifestsApplied` | Apply-if-present secret manifests from git | `ManifestKindNotAllowed`, `ManifestNamespaceViolation`, `StoreNotAllowed`, `ManifestInvalid`, `ManifestApplyFailed` |
+| `ManifestsApplied` | Apply-if-present secret manifests from git | `ManifestKindNotAllowed`, `ManifestNamespaceViolation`, `StoreNotAllowed`, `ManifestInvalid`, `ManifestApplyFailed`, `ManifestNotReady` |
 | `SecretsReady` | All references resolved per R8.9 | `SecretNotFound`, `KeyMissing`, `AwaitingFirstResolution`, `BackendNotReady`, `DegradedServingLastGood`, `MaxDegradedExceeded`, `InvalidSurface` |
 | `WorkloadWired` | SSA merge of owned fields succeeded | `WorkloadNotFound`, `ContainerNotFound`, `UnsupportedStrategy`, `ApplyConflict`, `WireFailed`, `SingletonViolation` |
 | `RolloutComplete` | Stamped version == workload's observed rolled-out state | `RollingOut`, `ProgressDeadlineExceeded` |
@@ -964,8 +968,9 @@ v1 ships no CLI (N7). Documented `kubectl` recipes cover:
 
 1. ~~**Key separator for nested paths** (R7.4)~~ — **Resolved (v1.0):** nested
    paths use `__` as the `ConfigMap` key separator (see README / `docs/concepts.md`).
-2. **Sealed Secrets v1.1 shape:** same apply-if-present engine; confirm policy
-   controls (issuer/key scope) before enabling.
+2. ~~**Sealed Secrets v1.1 shape**~~ — **Resolved (v1.1):** same apply-if-present
+   engine, no extra policy: the ciphertext's own scope (namespace and name by
+   default) limits where it can be unsealed.
 3. **GitOps snippet shipping:** docs-only vs generated `ignoreDifferences`
    fragments in the Helm chart.
 
@@ -973,7 +978,7 @@ v1 ships no CLI (N7). Documented `kubectl` recipes cover:
 
 ## 19. Deferred / Post-1.0 Backlog
 
-Sealed Secrets backend (v1.1) · Secrets Store CSI & Vault injector/CSI ·
+Secrets Store CSI & Vault injector/CSI ·
 `kohenctl` · git webhooks (disabled-by-default design exists in v0.5 history) ·
 signed-commit verification · overlay/light templating · `ConfigMap` splitting ·
 Reloader interop mode · progressive rollout strategies ·

@@ -23,7 +23,7 @@ type Object struct {
 
 // Load walks the config tree rooted at root and returns every Kubernetes
 // manifest-shaped document (apiVersion + kind) it finds (SPEC §8.2, R7.6).
-// Guard rails (R-AUTH.4) reject kinds other than ExternalSecret at apply time.
+// Guard rails (R-AUTH.4) reject kinds other than the allowed ones at apply time.
 // Non-manifest documents are ignored (they are ConfigMap content, handled by
 // the renderer). Symlinks that escape the root are rejected as a safety
 // violation (R7.5), mirroring the renderer's tree contract.

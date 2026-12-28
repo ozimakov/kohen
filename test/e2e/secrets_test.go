@@ -19,6 +19,7 @@ package e2e
 import (
 	"context"
 	"fmt"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -448,6 +449,72 @@ func TestU2ESOJourney(t *testing.T) {
 		}
 		return fmt.Errorf("ExternalSecret still present (err=%v)", err)
 	})
+}
+
+// TestU2SealedSecret seals a value with the real kubeseal, commits it, and
+// expects the workload to roll once per change, after the controller unsealed it.
+func TestU2SealedSecret(t *testing.T) {
+	ctx := context.Background()
+	c := newClient(t)
+	list := &unstructured.UnstructuredList{}
+	list.SetGroupVersionKind(schema.GroupVersionKind{Group: "bitnami.com", Version: "v1alpha1", Kind: "SealedSecretList"})
+	if err := c.List(ctx, list, client.InNamespace("default")); meta.IsNoMatchError(err) {
+		t.Skip("Sealed Secrets not installed")
+	} else if err != nil {
+		t.Fatalf("probing the SealedSecret CRD: %v", err)
+	}
+	ns := "kohen-e2e-sealed"
+	setupNamespace(t, c, ns)
+	deployGitServer(t, c, ns, "gitserver", nil)
+	deployDeployment(t, c, ns, "app")
+	createCredentialSecret(t, c, ns, "git-creds", insecureTLSSecret())
+
+	seal := func(value string) string {
+		t.Helper()
+		cmd := exec.Command("kubeseal", "--format", "yaml")
+		cmd.Stdin = strings.NewReader(fmt.Sprintf(
+			"apiVersion: v1\nkind: Secret\nmetadata:\n  name: db\n  namespace: %s\nstringData:\n  password: %s\n", ns, value))
+		var stderr strings.Builder
+		cmd.Stderr = &stderr
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("kubeseal: %v\n%s", err, stderr.String())
+		}
+		return string(out)
+	}
+	unsealed := func(want string) {
+		t.Helper()
+		sec := &corev1.Secret{}
+		if err := c.Get(ctx, client.ObjectKey{Namespace: ns, Name: "db"}, sec); err != nil {
+			t.Fatalf("get secret: %v", err)
+		}
+		if string(sec.Data["password"]) != want {
+			t.Error("the workload was rolled before the current SealedSecret was unsealed")
+		}
+	}
+
+	commitFile(t, ns, "gitserver", 18480, "sealed/app.yaml", "greeting: hello\n")
+	commitFile(t, ns, "gitserver", 18480, "sealed/db.yaml", seal("sealed-one"))
+	cs := newSecretSync("sealed-sync", ns, "sealed", "app", kohenv1alpha1.RolloutAuto, envRef("db", "db", "DB_PASSWORD", "password"))
+	if err := c.Create(ctx, cs); err != nil {
+		t.Fatalf("create configsync: %v", err)
+	}
+	t.Cleanup(func() { _ = c.Delete(ctx, cs) })
+	key := client.ObjectKeyFromObject(cs)
+	configSyncReady(t, c, key, 180*time.Second)
+	unsealed("sealed-one")
+	first := deployStamp(t, c, ns, "app")
+
+	commitFile(t, ns, "gitserver", 18480, "sealed/db.yaml", seal("sealed-two"))
+	eventually(t, 120*time.Second, "rollout onto the new secret", func() error {
+		if deployStamp(t, c, ns, "app") == first {
+			return fmt.Errorf("stamp unchanged")
+		}
+		return nil
+	})
+	unsealed("sealed-two")
+	configSyncReady(t, c, key, 120*time.Second)
+	assertNoValueLeak(t, c, ns, key, "sealed-two")
 }
 
 // TestU2FirstResolutionFailClosed is scenario 2 (A5) and the native-backend

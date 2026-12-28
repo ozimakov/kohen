@@ -7,6 +7,7 @@ package controller
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net"
 	"slices"
 	"time"
@@ -32,6 +33,7 @@ import (
 	"github.com/ozimakov/kohen/internal/apply"
 	"github.com/ozimakov/kohen/internal/config"
 	"github.com/ozimakov/kohen/internal/git"
+	"github.com/ozimakov/kohen/internal/manifest"
 	"github.com/ozimakov/kohen/internal/metrics"
 	"github.com/ozimakov/kohen/internal/redact"
 	"github.com/ozimakov/kohen/internal/render"
@@ -80,6 +82,7 @@ type ConfigSyncReconciler struct {
 // +kubebuilder:rbac:groups="",resources=secrets,verbs=get;list;watch
 // +kubebuilder:rbac:groups="",resources=events,verbs=create;patch
 // +kubebuilder:rbac:groups=external-secrets.io,resources=externalsecrets,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=bitnami.com,resources=sealedsecrets,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=apps,resources=deployments;statefulsets;daemonsets,verbs=get;list;watch;patch
 
 // Reconcile runs the ConfigSync pipeline.
@@ -244,11 +247,15 @@ func (r *ConfigSyncReconciler) sync(ctx context.Context, cs *kohenv1alpha1.Confi
 	// metrics + conditions. Events fire on failures, stamps/rollouts, secret
 	// resolution transitions, and finalizer cleanup (R13.4) to avoid spam.
 
-	// Apply-if-present secret manifests (ExternalSecrets) from git, owned and
+	// Apply-if-present secret manifests (ExternalSecrets, SealedSecrets) from git, owned and
 	// subject to the guard rails (§8.2, R8.8, R-AUTH.4). This
 	// precedes resolution so the ESO backend can observe applied objects; a
 	// guard-rail violation fails closed.
 	manifests := r.applyManifests(ctx, cs, res.Dir)
+	if manifests.pending {
+		r.setReady(cs, metav1.ConditionFalse, kohenv1alpha1.ReasonProgressing, "waiting for a secret manifest, serving last-good")
+		return ctrl.Result{RequeueAfter: progressingRequeue}, nil
+	}
 	if !manifests.ok {
 		r.setReady(cs, metav1.ConditionFalse, kohenv1alpha1.ReasonDegraded, "secret manifest apply failed, serving last-good")
 		if manifests.terminal {
@@ -328,19 +335,23 @@ func (r *ConfigSyncReconciler) sync(ctx context.Context, cs *kohenv1alpha1.Confi
 	return steady, nil
 }
 
-// prune deletes owned ConfigMaps and ExternalSecrets that are no longer desired.
-func (r *ConfigSyncReconciler) prune(ctx context.Context, cs *kohenv1alpha1.ConfigSync, cmName string, externalSecrets []string) error {
+// prune deletes owned ConfigMaps and secret manifests that are no longer desired.
+func (r *ConfigSyncReconciler) prune(ctx context.Context, cs *kohenv1alpha1.ConfigSync, cmName string, manifests map[string][]string) error {
 	err := r.Applier.Prune(ctx, cs, configMapList(), cmName)
 	if err == nil {
 		// One that left git while secretRefs still names it stays: deleting it
 		// would take the Secret away from the pods that use it.
-		keep := slices.Clone(externalSecrets)
+		keep := maps.Clone(manifests)
 		for _, ref := range cs.Spec.SecretRefs {
-			if ref.Backend == kohenv1alpha1.BackendExternalSecret && ref.ExternalSecret != nil {
-				keep = append(keep, ref.ExternalSecret.Name)
+			switch {
+			case ref.Backend == kohenv1alpha1.BackendExternalSecret && ref.ExternalSecret != nil:
+				keep[manifest.ExternalSecretKind] = append(keep[manifest.ExternalSecretKind], ref.ExternalSecret.Name)
+			case ref.Backend == kohenv1alpha1.BackendNativeSecret && ref.NativeSecret != nil:
+				// A SealedSecret and its Secret share the name.
+				keep[manifest.SealedSecretKind] = append(keep[manifest.SealedSecretKind], ref.NativeSecret.Name)
 			}
 		}
-		err = r.pruneExternalSecrets(ctx, cs, keep...)
+		err = r.pruneManifests(ctx, cs, keep)
 	}
 	if err != nil {
 		metrics.PruneTotal.WithLabelValues("error").Inc()
@@ -650,7 +661,7 @@ func (r *ConfigSyncReconciler) finalize(ctx context.Context, cs *kohenv1alpha1.C
 	// Prune this sync's applied secret manifests (ExternalSecrets), across the
 	// candidate API versions (R8.8, R-WIRE.6). ESO deletes the target Secret it
 	// created when the ExternalSecret is removed.
-	if err := r.pruneExternalSecrets(ctx, cs); err != nil {
+	if err := r.pruneManifests(ctx, cs, nil); err != nil {
 		return ctrl.Result{}, err
 	}
 	// Drop per-object metric series so deleted syncs don't leak time series.

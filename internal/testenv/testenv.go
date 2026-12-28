@@ -162,6 +162,9 @@ func reset(t *testing.T, env *Env) {
 		l.SetGroupVersionKind(schema.GroupVersionKind{Group: "external-secrets.io", Version: v, Kind: "ExternalSecretList"})
 		lists = append(lists, l)
 	}
+	sealed := &unstructured.UnstructuredList{}
+	sealed.SetGroupVersionKind(schema.GroupVersionKind{Group: "bitnami.com", Version: "v1alpha1", Kind: "SealedSecretList"})
+	lists = append(lists, sealed)
 	for _, l := range lists {
 		if err := env.Client.List(ctx, l, client.InNamespace("default")); err != nil {
 			if meta.IsNoMatchError(err) || apierrors.IsNotFound(err) {
