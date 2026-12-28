@@ -188,6 +188,9 @@ kubectl -n checkout create secret generic git-creds \
 kubectl -n checkout label secret git-creds kohen.dev/git-credential=true
 ```
 
+**Private CA** (self-hosted git over HTTPS): add `--from-file=ca.crt=./ca.crt` to
+the command above. Without credentials, `ca.crt` may be the only key.
+
 **SSH key** (use an `ssh://…` or `git@…:…` source URL):
 
 ```bash

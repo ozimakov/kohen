@@ -215,6 +215,7 @@ from `spec.source.authSecretRef`. Recognized keys:
 | `ssh-privatekey` | PEM-encoded SSH private key (use an `ssh://…` / `git@…` URL). |
 | `ssh-passphrase` | Passphrase for the SSH key, if any. |
 | `known_hosts` | SSH `known_hosts` for host-key verification. |
+| `ca.crt` | PEM bundle of private CAs to trust for HTTPS, in addition to the system's. Needs no username or password if the repository is public. |
 | `insecure-skip-tls-verify` | `"true"` to skip TLS verification — only honored when the operator is installed with `allowInsecureGitTLS=true`. |
 | `insecure-ignore-host-key` | `"true"` to skip SSH host-key checks — same gating. |
 
