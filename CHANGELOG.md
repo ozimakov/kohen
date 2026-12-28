@@ -6,6 +6,24 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.0.0] — 2026-12-28
+
+First stable release. The API group/version is `kohen.dev/v1alpha1` (see
+[`docs/upgrade-uninstall.md`](./docs/upgrade-uninstall.md), which also covers
+upgrading from 1.0.0-rc.1). Changes since 1.0.0-rc.1:
+
+### Security
+
+- `sourceAllowList` URL prefixes match the exact host and whole path segments.
+  `https://github.com` used to allow `https://github.com.evil.example` and
+  `https://github.com@evil.example`. **Breaking:** partial prefixes such as
+  `https://git.` or `https://github.com/acme/team-` no longer match
+- HTTP redirects must satisfy `sourceAllowList`, and blocked addresses are
+  checked when connecting, which closes a DNS rebinding gap, for SSH too
+- The operator refuses to start on unknown config keys or malformed
+  `sourceAllowList` entries instead of ignoring them
+- Log redaction covers overlapping secrets completely
+
 ### Fixed
 
 - A commit that does not change the files under `spec.path` no longer restarts
@@ -26,7 +44,6 @@ adheres to [Semantic Versioning](https://semver.org/).
 - `ContainerNotFound` and `WireFailed` are reported by name in metrics
 - The one-`ConfigSync`-per-workload check no longer passes when it cannot list
   ConfigSyncs, and `ProgressDeadlineExceeded` is counted once per stuck rollout
-
 - One slow or unresponsive repository no longer blocks every other sync: up to
   `maxConcurrentReconciles` (5) run at once and a fetch ends after `gitTimeout`
   (2m), for SSH too
@@ -37,18 +54,6 @@ adheres to [Semantic Versioning](https://semver.org/).
 - A StatefulSet with a rolling-update `partition` reaches `RolloutComplete`
 - `sync.interval` below 5s is treated as 5s
 - Checkouts left behind by a crashed container are removed at startup
-
-### Security
-
-- `sourceAllowList` URL prefixes match the exact host and whole path segments.
-  `https://github.com` used to allow `https://github.com.evil.example` and
-  `https://github.com@evil.example`. **Breaking:** partial prefixes such as
-  `https://git.` or `https://github.com/acme/team-` no longer match
-- HTTP redirects must satisfy `sourceAllowList`, and blocked addresses are
-  checked when connecting, which closes a DNS rebinding gap, for SSH too
-- The operator refuses to start on unknown config keys or malformed
-  `sourceAllowList` entries instead of ignoring them
-- Log redaction covers overlapping secrets completely
 
 ### Changed
 
@@ -67,10 +72,9 @@ adheres to [Semantic Versioning](https://semver.org/).
   Go 1.27 toolchain; CI runs `govulncheck` and Dependabot is enabled
 - CI matrix: Kubernetes 1.37 (Helm and plain manifests) and 1.31
 
-## [1.0.0] — 2026-07-16
+## [1.0.0-rc.1] — 2026-07-19
 
-First public product release. API group/version remains `kohen.dev/v1alpha1`
-(see `docs/upgrade-uninstall.md`).
+First public build.
 
 ### Added
 
@@ -94,4 +98,6 @@ First public product release. API group/version remains `kohen.dev/v1alpha1`
 - Closed nested-path key separator (`__`); documented poll-bounded rotation
 - Kubernetes floor aligned to **1.28+**; SECURITY supports **1.0.x**
 
-[1.0.0]: https://github.com/ozimakov/kohen/releases/tag/v1.0.0
+[Unreleased]: https://github.com/ozimakov/kohen/compare/v1.0.0...main
+[1.0.0]: https://github.com/ozimakov/kohen/compare/1.0.0-rc.1...v1.0.0
+[1.0.0-rc.1]: https://github.com/ozimakov/kohen/releases/tag/1.0.0-rc.1
