@@ -19,7 +19,7 @@ const DefaultMaxDegradedDuration = 15 * time.Minute
 
 const (
 	// DefaultMaxConcurrentReconciles is how many ConfigSyncs are processed at once.
-	DefaultMaxConcurrentReconciles = 5
+	DefaultMaxConcurrentReconciles = 10
 	// DefaultGitTimeout bounds a single git fetch.
 	DefaultGitTimeout = 2 * time.Minute
 )
@@ -42,8 +42,8 @@ type Config struct {
 	// only, off by default; SPEC R-AUTH.7).
 	AllowInsecureGitTLS bool `json:"allowInsecureGitTLS,omitempty"`
 
-	// MaxConcurrentReconciles is how many ConfigSyncs are processed at once, so
-	// that a slow repository holds up only its own syncs (SPEC T10).
+	// MaxConcurrentReconciles is how many ConfigSyncs are processed at once. A
+	// single git host can use half of them, a namespace all but one (SPEC T10).
 	MaxConcurrentReconciles int `json:"maxConcurrentReconciles,omitempty"`
 
 	// GitTimeout bounds a single git fetch, from DNS lookup to checkout.

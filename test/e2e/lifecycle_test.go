@@ -184,7 +184,7 @@ func TestU3UpgradeFromRelease(t *testing.T) {
 		if err := c.Get(ctx, key, got); err != nil {
 			return err
 		}
-		if got.Status.WiredWorkload == nil { // only the new operator reports it
+		if len(got.Status.WiredWorkloads) == 0 { // only the new operator reports it
 			return fmt.Errorf("status = %+v", got.Status)
 		}
 		return nil

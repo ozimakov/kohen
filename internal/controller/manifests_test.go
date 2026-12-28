@@ -166,6 +166,38 @@ func TestManifestPrunedOnRemoval(t *testing.T) {
 	}
 }
 
+// TestManifestKeptWhileReferenced: an ExternalSecret that left git is not deleted
+// from under the pods while spec.secretRefs still names it.
+func TestManifestKeptWhileReferenced(t *testing.T) {
+	env := testenv.Start(t, "test/crds")
+	ctx := context.Background()
+	makeDeployment(t, env, "app")
+	key := client.ObjectKeyFromObject(makeConfigSyncWithRefs(t, env, "sync", "app", kohenv1alpha1.RolloutAuto,
+		[]kohenv1alpha1.SecretReference{extSecretRef("db", "db", "DB_PASSWORD", "password")}))
+	f := &fakeFetcher{dir: fixtureDir(t, map[string]string{"app.yaml": "k: v\n", "es.yaml": esManifest("db", "db", "vault", "")}), commit: "aaaaaaaaaaaa1111"}
+	r := newReconcilerReal(env, f, config.Default())
+	reconcileN(t, r, key, 2)
+	es := getES(t, env, "db")
+	es.Object["status"] = map[string]any{"conditions": []any{map[string]any{"type": "Ready", "status": "True"}}}
+	if err := env.Client.Status().Update(ctx, es); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.Client.Create(ctx, &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "db", Namespace: "default"}, Data: map[string][]byte{"password": []byte("x")},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	f.dir, f.commit = fixtureDir(t, map[string]string{"app.yaml": "k: v2\n"}), "bbbbbbbbbbbb2222"
+	reconcileN(t, r, key, 1)
+	finishRollout(t, env, "app")
+	reconcileN(t, r, key, 1)
+	if cs := getCS(t, env, key); condStatus(cs, kohenv1alpha1.ConditionReady) != metav1.ConditionTrue {
+		t.Fatalf("not settled: %+v", cs.Status)
+	}
+	getES(t, env, "db") // fails the test if it is gone
+}
+
 // TestManifestGuardRailForeignNamespace: an ExternalSecret targeting another
 // namespace fails closed (R-AUTH.5).
 func TestManifestGuardRailForeignNamespace(t *testing.T) {

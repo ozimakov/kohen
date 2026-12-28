@@ -362,8 +362,14 @@ func classifyTransportError(err error, action string) *Error {
 	if errors.As(err, &guard) {
 		return guard
 	}
-	if errors.Is(err, transport.ErrAuthenticationRequired) ||
-		errors.Is(err, transport.ErrAuthorizationFailed) {
+	// go-git appends the response body to these. It can be huge, and it would show
+	// the reply of any reachable HTTPS service to whoever can read the status.
+	for _, known := range []error{transport.ErrAuthenticationRequired, transport.ErrAuthorizationFailed, transport.ErrRepositoryNotFound} {
+		if errors.Is(err, known) {
+			err = known
+		}
+	}
+	if err == transport.ErrAuthenticationRequired || err == transport.ErrAuthorizationFailed {
 		return wrapError(ReasonAuthFailed, err, "%s", action)
 	}
 	return wrapError(ReasonFetchFailed, err, "%s", action)

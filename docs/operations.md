@@ -26,7 +26,7 @@ Key status fields:
 | `status.sourceCommit` | Commit the ref currently resolves to |
 | `status.configVersion` | Desired rollout identity: `git:<commit>-cfg:<content-hash>[-sec:<hash>]`, where `git` is the commit that last changed this config |
 | `status.workloadVersion` | Stamped version on the workload |
-| `status.wiredWorkload` | Workload that carries Kohen's fields; after a `workloadRef` change it follows once the new target is wired |
+| `status.wiredWorkloads` | Workloads that use this sync's config: the target and, after a `workloadRef` change, the previous one until its pods are replaced |
 | `status.rolloutInProgress` | Rolling update in flight |
 | `status.secretRefs[].established` | Sticky: reference was resolved as part of a wired version (fail-safe eligibility) |
 
@@ -97,8 +97,11 @@ rendered ConfigMaps or frequent git fetches.
 
 | `operatorConfig` | Default | Raise it when |
 | --- | --- | --- |
-| `maxConcurrentReconciles` | `5` | Syncs lag although the operator is idle (`workqueue_depth{name="configsync"}` stays above 0) |
+| `maxConcurrentReconciles` | `10` | Syncs lag although the operator is idle (`workqueue_depth{name="configsync"}` stays above 0) |
 | `gitTimeout` | `2m` | `Fetched=False` reports that git did not finish in time on a large repository |
+
+One git host can occupy half of `maxConcurrentReconciles`, and one namespace all
+but one, so an unresponsive server does not hold up syncs from other hosts.
 
 A failing sync is retried after 1s, then with doubling delays up to 5 minutes.
 Set `kohen.dev/sync-now` to retry at once.

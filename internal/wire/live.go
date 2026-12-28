@@ -215,3 +215,16 @@ func byKey(list any, key string) map[string]map[string]any {
 	}
 	return out
 }
+
+// Wired reports whether the workload carries any field of Kohen's.
+func (l *Live) Wired() bool {
+	if l.ObjectStamp() != "" {
+		return true
+	}
+	for _, mf := range l.obj.GetManagedFields() {
+		if mf.Manager == FieldManager && mf.Operation == metav1.ManagedFieldsOperationApply && mf.Subresource == "" {
+			return true
+		}
+	}
+	return false
+}

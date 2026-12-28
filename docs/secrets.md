@@ -161,12 +161,12 @@ the target `Secret` it produces.
 
 Kohen applies the `ExternalSecret`, gates first resolution on its `Ready=True`
 condition (R8.9), and wires the target `Secret` (`spec.target.name`, defaulting
-to the `ExternalSecret` name). The rotation token is ESO's
-`status.syncedResourceVersion` when present, else the target `Secret`'s
-`resourceVersion` (R8.10) — metadata only.
+to the `ExternalSecret` name). The rotation token is the target
+`Secret`'s `resourceVersion` and key set (R8.10) — metadata only.
 
-Deleting the `ConfigSync` (or removing the manifest from git) prunes the owned
-`ExternalSecret`; ESO then removes the target `Secret` it created.
+Deleting the `ConfigSync` prunes the owned `ExternalSecret`; ESO then removes the
+target `Secret` it created. Removing the manifest from git does the same, but only
+once no `secretRefs` entry names it.
 
 ## 5. Readiness, fail-closed, and fail-safe
 

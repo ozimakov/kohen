@@ -410,6 +410,30 @@ func TestU2ESOJourney(t *testing.T) {
 	// ... but it never leaks into git, status, or events.
 	assertNoValueLeak(t, c, ns, key, value)
 
+	// A rotation in the external store, with no change in git, rolls the workload
+	// because it consumes the secret as an environment variable (A6, R8.5).
+	const rotated = "r0tated-s3cr3t-eso-value"
+	before := deployStamp(t, c, ns, "app")
+	store := &unstructured.Unstructured{}
+	store.SetGroupVersionKind(schema.GroupVersionKind{Group: esoGroup, Version: esoVersion, Kind: "SecretStore"})
+	if err := c.Get(ctx, client.ObjectKey{Namespace: ns, Name: fakeStore}, store); err != nil {
+		t.Fatalf("get SecretStore: %v", err)
+	}
+	data := []any{map[string]any{"key": remoteKey, "value": rotated}}
+	if err := unstructured.SetNestedSlice(store.Object, data, "spec", "provider", "fake", "data"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Update(ctx, store); err != nil {
+		t.Fatalf("rotate SecretStore: %v", err)
+	}
+	eventually(t, 120*time.Second, "rollout after rotation in the store", func() error {
+		if deployStamp(t, c, ns, "app") == before {
+			return fmt.Errorf("stamp unchanged")
+		}
+		return nil
+	})
+	assertNoValueLeak(t, c, ns, key, rotated)
+
 	// Deleting the ConfigSync prunes the owned ExternalSecret (ESO then deletes
 	// its target Secret) and unwires the workload (A7 for secret surfaces).
 	if err := c.Delete(ctx, cs); err != nil {

@@ -233,7 +233,7 @@ Install-time values (see [`deploy/helm/kohen/values.yaml`](./deploy/helm/kohen/v
 | `operatorConfig.secretStoreAllowList` | `[]` (no restriction) | Names of secret stores an applied `ExternalSecret` may reference (`R-AUTH.4`). Recommended in production. See the [secret guide](./docs/secrets.md#7-guard-rails-operatorplatform-team). |
 | `operatorConfig.maxDegradedDuration` | `15m` | How long to serve last-good before surfacing `MaxDegradedExceeded`. |
 | `operatorConfig.allowInsecureGitTLS` | `false` | Permit per-source `insecure-skip-tls-verify` / `insecure-ignore-host-key`. Keep `false` in production. |
-| `operatorConfig.maxConcurrentReconciles` | `5` | `ConfigSync`s processed at once. |
+| `operatorConfig.maxConcurrentReconciles` | `10` | `ConfigSync`s processed at once. One git host can use half of them. |
 | `operatorConfig.gitTimeout` | `2m` | Limit for a single git fetch. |
 | `metrics.service.enabled` / `.port` | `true` / `8080` | Prometheus metrics endpoint. |
 | `resources`, `podSecurityContext`, `securityContext` | hardened | Non-root, read-only rootfs, dropped caps, seccomp `RuntimeDefault`. |

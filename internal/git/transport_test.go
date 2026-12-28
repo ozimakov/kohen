@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -170,5 +171,53 @@ func TestRemoveStaleCheckouts(t *testing.T) {
 	}
 	if _, err := os.Stat(other); err != nil {
 		t.Errorf("unrelated directory removed: %v", err)
+	}
+}
+
+// TestErrorsHideResponseBody: go-git appends the body of 401, 403 and 404 replies,
+// which would show what any reachable HTTPS service answers.
+func TestErrorsHideResponseBody(t *testing.T) {
+	for _, code := range []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusInternalServerError} {
+		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			http.Error(w, strings.Repeat("internal-data ", 4000), code)
+		}))
+		_, err := httpClient().Fetch(context.Background(), Reference{URL: srv.URL + "/x.git"}, insecureCred("", ""))
+		srv.Close()
+		want := ReasonFetchFailed
+		if code == http.StatusUnauthorized || code == http.StatusForbidden {
+			want = ReasonAuthFailed
+		}
+		if r, _ := ReasonOf(err); r != want || strings.Contains(err.Error(), "internal-data") {
+			t.Errorf("%d: reason %v, error %.200q", code, r, err)
+		}
+	}
+}
+
+// TestURLSecrets: credentials in any form of source URL are found for redaction
+// and removed from messages.
+func TestURLSecrets(t *testing.T) {
+	for _, raw := range []string{
+		"https://hunter2x@git.example/x.git",
+		"https://user:hunter2x@git.example/x.git",
+		"ssh://git:hunter2x@git.example/x.git",
+		"git:hunter2x@git.example:x.git",
+	} {
+		if !slices.Contains(URLSecrets(raw), "hunter2x") {
+			t.Errorf("URLSecrets(%q) = %v", raw, URLSecrets(raw))
+		}
+		if got := redact(raw); strings.Contains(got, "hunter2x") || !strings.Contains(got, "git.example") {
+			t.Errorf("redact(%q) = %q", raw, got)
+		}
+		if got := URLHost(raw); got != "git.example" {
+			t.Errorf("URLHost(%q) = %q", raw, got)
+		}
+	}
+	if got := URLSecrets("https://user:a%2Fb%2Fc%2Fd@git.example/x.git"); !slices.Contains(got, "a/b/c/d") || !slices.Contains(got, "a%2Fb%2Fc%2Fd") {
+		t.Errorf("escaped password: %v", got)
+	}
+	for _, raw := range []string{"https://git.example/x.git", "ssh://git@git.example/x.git", "git@git.example:x.git"} {
+		if got := URLSecrets(raw); len(got) != 0 {
+			t.Errorf("URLSecrets(%q) = %v, want none", raw, got)
+		}
 	}
 }

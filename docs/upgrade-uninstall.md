@@ -62,7 +62,12 @@ Helm; add `--force-conflicts`.
 
 ### From 1.0.0-rc.1
 
-- No workload restarts: Kohen recognizes the version stamps rc.1 wrote.
+- Workloads that use an `ExternalSecret` as an environment variable restart once:
+  rc.1 missed rotations in the secret store, so they may run with an old value.
+  Others do not restart, as Kohen recognizes the version stamps rc.1 wrote.
+- The first commit to a config repository after the upgrade restarts each workload
+  synced from it once, even if its own files did not change. From then on only
+  changes under `spec.path` do.
 - `sourceAllowList` prefixes must name a full host and whole path segments.
   Replace entries such as `https://git.` or `https://github.com/acme/team-`; see
   [Git source allow-list](./security.md#git-source-allow-list).
@@ -71,7 +76,7 @@ Helm; add `--force-conflicts`.
 
 **Verified behavior (A12):** after upgrade, existing syncs converge on new git
 commits without manual intervention, and upgrading from the previous release
-restarts no workload. See `TestU3OperatorUpgrade` and `TestU3UpgradeFromRelease` in
+restarts no workload other than the ones named above. See `TestU3OperatorUpgrade` and `TestU3UpgradeFromRelease` in
 [`test/e2e/lifecycle_test.go`](../test/e2e/lifecycle_test.go).
 
 ## Plain manifest upgrade
