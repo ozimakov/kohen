@@ -82,7 +82,7 @@ func TestConfigSyncValidation(t *testing.T) {
 		{"missing path", func(cs *kohenv1alpha1.ConfigSync) { cs.Spec.Path = "" }},
 		{"absolute path", func(cs *kohenv1alpha1.ConfigSync) { cs.Spec.Path = "/etc/passwd" }},
 		{"traversal path", func(cs *kohenv1alpha1.ConfigSync) { cs.Spec.Path = "a/../../b" }},
-		{"bad workload kind", func(cs *kohenv1alpha1.ConfigSync) { cs.Spec.WorkloadRef.Kind = "DaemonSet" }},
+		{"bad workload kind", func(cs *kohenv1alpha1.ConfigSync) { cs.Spec.WorkloadRef.Kind = "CronJob" }},
 		{"bad rollout", func(cs *kohenv1alpha1.ConfigSync) { cs.Spec.Rollout = "sometimes" }},
 	}
 	for i, tc := range tests {

@@ -60,7 +60,7 @@ type GitSource struct {
 // WorkloadReference identifies the target workload in the ConfigSync namespace.
 type WorkloadReference struct {
 	// Kind of the workload. Only RollingUpdate-capable kinds are supported.
-	// +kubebuilder:validation:Enum=Deployment;StatefulSet
+	// +kubebuilder:validation:Enum=Deployment;StatefulSet;DaemonSet
 	Kind string `json:"kind"`
 
 	// Name of the workload.

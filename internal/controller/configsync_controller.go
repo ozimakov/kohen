@@ -80,7 +80,7 @@ type ConfigSyncReconciler struct {
 // +kubebuilder:rbac:groups="",resources=secrets,verbs=get;list;watch
 // +kubebuilder:rbac:groups="",resources=events,verbs=create;patch
 // +kubebuilder:rbac:groups=external-secrets.io,resources=externalsecrets,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups=apps,resources=deployments;statefulsets,verbs=get;list;watch;patch
+// +kubebuilder:rbac:groups=apps,resources=deployments;statefulsets;daemonsets,verbs=get;list;watch;patch
 
 // Reconcile runs the ConfigSync pipeline.
 func (r *ConfigSyncReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
@@ -502,6 +502,13 @@ func inspectWorkload(kind string, live *wire.Live) (workloadState, error) {
 		}
 		_, st.unsupported = rollout.StatefulSetSupported(&ss)
 		st.progress = rollout.StatefulSetProgress(&ss)
+	case "DaemonSet":
+		var ds appsv1.DaemonSet
+		if err := live.Into(&ds); err != nil {
+			return st, err
+		}
+		_, st.unsupported = rollout.DaemonSetSupported(&ds)
+		st.progress = rollout.DaemonSetProgress(&ds)
 	default:
 		var dp appsv1.Deployment
 		if err := live.Into(&dp); err != nil {
@@ -791,6 +798,7 @@ func (r *ConfigSyncReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Owns(&corev1.ConfigMap{}, builder.OnlyMetadata).
 		Watches(&appsv1.Deployment{}, handler.EnqueueRequestsFromMapFunc(r.mapWorkload("Deployment")), builder.OnlyMetadata).
 		Watches(&appsv1.StatefulSet{}, handler.EnqueueRequestsFromMapFunc(r.mapWorkload("StatefulSet")), builder.OnlyMetadata).
+		Watches(&appsv1.DaemonSet{}, handler.EnqueueRequestsFromMapFunc(r.mapWorkload("DaemonSet")), builder.OnlyMetadata).
 		Watches(&corev1.Secret{}, handler.EnqueueRequestsFromMapFunc(r.mapSecret)).
 		WithOptions(controller.Options{
 			MaxConcurrentReconciles: r.Config.MaxConcurrentReconciles,

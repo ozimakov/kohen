@@ -343,6 +343,31 @@ func TestU1ErrorUX(t *testing.T) {
 			metav1.ConditionFalse, kohenv1alpha1.ReasonUnsupportedStrategy, 90*time.Second)
 	})
 
+	t.Run("daemonset", func(t *testing.T) {
+		labels := map[string]string{"app": "agent"}
+		ds := &appsv1.DaemonSet{
+			ObjectMeta: metav1.ObjectMeta{Name: "agent", Namespace: ns},
+			Spec: appsv1.DaemonSetSpec{
+				Selector: &metav1.LabelSelector{MatchLabels: labels},
+				Template: corev1.PodTemplateSpec{
+					ObjectMeta: metav1.ObjectMeta{Labels: labels},
+					Spec: corev1.PodSpec{Containers: []corev1.Container{{
+						Name: "app", Image: "registry.k8s.io/pause:3.9",
+					}}},
+				},
+			},
+		}
+		if err := c.Create(ctx, ds); err != nil {
+			t.Fatalf("create: %v", err)
+		}
+		cs := mkSync("agent-sync", "svc", "DaemonSet", "agent", kohenv1alpha1.RolloutAuto)
+		if err := c.Create(ctx, cs); err != nil {
+			t.Fatalf("create: %v", err)
+		}
+		t.Cleanup(func() { _ = c.Delete(ctx, cs) })
+		configSyncReady(t, c, client.ObjectKeyFromObject(cs), 120*time.Second)
+	})
+
 	t.Run("oversize", func(t *testing.T) {
 		deployDeployment(t, c, ns, "big-app")
 		// > 1 MiB ConfigMap limit ⇒ Rendered=False/Oversize.

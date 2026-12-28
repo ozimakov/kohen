@@ -295,5 +295,61 @@ func TestLongErrorReachesStatus(t *testing.T) {
 	reconcileN(t, r, key, 1)
 	if got := condStatus(getCS(t, env, key), kohenv1alpha1.ConditionFetched); got != metav1.ConditionFalse {
 		t.Errorf("Fetched = %q after a long error", got)
+// TestDaemonSetTarget: a DaemonSet is wired, stamped, tracked and released like
+// the other kinds.
+func TestDaemonSetTarget(t *testing.T) {
+	env := testenv.Start(t)
+	ctx := context.Background()
+	labels := map[string]string{"app": "agent"}
+	ds := &appsv1.DaemonSet{
+		ObjectMeta: metav1.ObjectMeta{Name: "agent", Namespace: "default"},
+		Spec: appsv1.DaemonSetSpec{
+			Selector: &metav1.LabelSelector{MatchLabels: labels},
+			Template: corev1.PodTemplateSpec{
+				ObjectMeta: metav1.ObjectMeta{Labels: labels},
+				Spec:       corev1.PodSpec{Containers: []corev1.Container{{Name: "main", Image: "nginx:1"}}},
+			},
+		},
+	}
+	if err := env.Client.Create(ctx, ds); err != nil {
+		t.Fatal(err)
+	}
+	key := client.ObjectKeyFromObject(makeConfigSync(t, env, "sync", "agent", kohenv1alpha1.RolloutAuto))
+	editSpec(t, env, key, func(s *kohenv1alpha1.ConfigSyncSpec) { s.WorkloadRef.Kind = "DaemonSet" })
+	r := newReconciler(env, &fakeFetcher{dir: fixtureDir(t, map[string]string{"app.yaml": "a: 1\n"}), commit: "aaaaaaaaaaaa1111"})
+	get := func() *appsv1.DaemonSet {
+		got := &appsv1.DaemonSet{}
+		if err := env.Client.Get(ctx, client.ObjectKeyFromObject(ds), got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+
+	reconcileN(t, r, key, 2)
+	got := get()
+	if len(got.Spec.Template.Spec.Volumes) != 1 || got.Spec.Template.Annotations[kohenv1alpha1.AnnotationConfigSHA] == "" {
+		t.Fatalf("template = %+v", got.Spec.Template)
+	}
+	if cs := getCS(t, env, key); condStatus(cs, kohenv1alpha1.ConditionReady) == metav1.ConditionTrue {
+		t.Error("Ready before the rollout finished")
+	}
+	got.Status = appsv1.DaemonSetStatus{
+		ObservedGeneration: got.Generation, DesiredNumberScheduled: 1, CurrentNumberScheduled: 1,
+		UpdatedNumberScheduled: 1, NumberReady: 1, NumberAvailable: 1,
+	}
+	if err := env.Client.Status().Update(ctx, got); err != nil {
+		t.Fatal(err)
+	}
+	reconcileN(t, r, key, 1)
+	if cs := getCS(t, env, key); condStatus(cs, kohenv1alpha1.ConditionReady) != metav1.ConditionTrue {
+		t.Errorf("status = %+v", cs.Status)
+	}
+
+	if err := env.Client.Delete(ctx, getCS(t, env, key)); err != nil {
+		t.Fatal(err)
+	}
+	reconcileN(t, r, key, 1)
+	if len(get().Spec.Template.Spec.Volumes) != 0 {
+		t.Error("deletion left the DaemonSet wired")
 	}
 }

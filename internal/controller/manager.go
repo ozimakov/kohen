@@ -52,6 +52,6 @@ func ConfigureManager(opts *ctrl.Options, watchNamespace string) {
 		opts.Cache.DefaultNamespaces = map[string]cache.Config{watchNamespace: {}}
 	}
 	opts.Client.Cache = &client.CacheOptions{
-		DisableFor: []client.Object{&corev1.ConfigMap{}, &appsv1.Deployment{}, &appsv1.StatefulSet{}},
+		DisableFor: []client.Object{&corev1.ConfigMap{}, &appsv1.Deployment{}, &appsv1.StatefulSet{}, &appsv1.DaemonSet{}},
 	}
 }

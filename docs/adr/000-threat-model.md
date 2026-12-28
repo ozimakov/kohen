@@ -58,7 +58,7 @@ Two install scopes:
 
 Rules (shared): read/write `ConfigSync`; read labeled credential Secrets;
 read referenced Secrets/ExternalSecrets; write owned ConfigMaps/ExternalSecrets;
-`patch` target Deployments/StatefulSets; leader-election leases.
+`patch` target Deployments/StatefulSets/DaemonSets; leader-election leases.
 
 ## Security review checklist (for PRs)
 

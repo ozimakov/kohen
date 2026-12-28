@@ -129,7 +129,7 @@ The Helm chart installs least-privilege rules (see
 - `configmaps` — create/update owned maps
 - `secrets` — get/list/watch (referenced material)
 - `externalsecrets` — apply-if-present lifecycle
-- `deployments`, `statefulsets` — get/list/watch/patch (SSA merge only)
+- `deployments`, `statefulsets`, `daemonsets` — get/list/watch/patch (SSA merge only)
 - `events` — emit user-visible events
 
 RBAC conformance tests verify reconcile fails when required rules are removed
