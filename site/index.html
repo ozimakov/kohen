@@ -72,6 +72,10 @@
         Kohen bridges the two as a Kubernetes-native control loop: path → ConfigMap → mount → stamp → roll —
         no sidecars, no private volumes, no non-Kubernetes delivery path.
       </p>
+      <p>
+        Works with Deployments, StatefulSets and DaemonSets, and with secrets from the
+        External Secrets Operator, Sealed Secrets or plain Kubernetes Secrets.
+      </p>
       <pre class="diagram" aria-label="Config repo to workload flow">Config repo                     Deploy / GitOps
 (domain + env config)           (app manifests)
         │                              │
