@@ -166,7 +166,7 @@ func TestU3AcceptanceMatrix(t *testing.T) {
 		"A7":  "TestU1ConfigSyncJourney",
 		"A8":  "TestU1ErrorUX",
 		"A9":  "TestU3PodSecurityConformance, TestU3RBACConformance",
-		"A10": "TestU1GitOpsCoexistence",
+		"A10": "TestU1GitOpsCoexistence, TestU3GitOpsLive",
 		"A11": "TestU2AbuseCases",
 		"A12": "TestU3OperatorUpgrade, TestU3OperatorUninstall",
 	}

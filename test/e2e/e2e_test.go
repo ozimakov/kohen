@@ -119,7 +119,7 @@ func deployGitServer(t *testing.T, c client.Client, ns, svc string, env []corev1
 					Name:            "gitserver",
 					Image:           gitserverImage(),
 					ImagePullPolicy: corev1.PullNever, // loaded into kind
-					Env:             env,
+					Env:             append([]corev1.EnvVar{{Name: "TLS_HOST", Value: svc + "." + ns + ".svc"}}, env...),
 					Ports:           []corev1.ContainerPort{{ContainerPort: 8443}},
 					ReadinessProbe: &corev1.Probe{
 						ProbeHandler: corev1.ProbeHandler{HTTPGet: &corev1.HTTPGetAction{

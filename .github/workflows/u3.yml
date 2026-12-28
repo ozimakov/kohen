@@ -164,6 +164,99 @@ jobs:
           KOHEN_SCOPE: namespaced
         run: make e2e-security
 
+  gitops:
+    name: A10 live ${{ matrix.tool }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        tool: [argocd, flux]
+    env:
+      ARGOCD_VERSION: v3.6.7
+      FLUX_VERSION: v2.10.2
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: helm/kind-action@v1.15.2
+        with:
+          cluster_name: kohen-gitops
+          version: v0.33.0
+          node_image: kindest/node:v1.37.0
+
+      - uses: azure/setup-helm@v5
+        with:
+          version: v3.22.2
+
+      - name: Build & load images
+        run: |
+          chmod +x scripts/ci-docker-retry.sh
+          scripts/ci-docker-retry.sh docker build -t "$IMG" -f Dockerfile .
+          scripts/ci-docker-retry.sh docker build -t "$GITSERVER_IMG" -f test/e2e/gitserver/Dockerfile .
+          kind load docker-image "$IMG" --name kohen-gitops
+          kind load docker-image "$GITSERVER_IMG" --name kohen-gitops
+
+      - name: Install Argo CD
+        if: matrix.tool == 'argocd'
+        run: |
+          kubectl create namespace argocd
+          kubectl apply -n argocd --server-side \
+            -f "https://raw.githubusercontent.com/argoproj/argo-cd/${ARGOCD_VERSION}/manifests/core-install.yaml"
+          # Not "kubectl wait": it fails on a CRD that has no status yet.
+          timeout 60 bash -c 'until kubectl get appprojects.argoproj.io -A; do sleep 1; done'
+          # The default project is normally created by the API server, which the
+          # core install leaves out.
+          kubectl apply -n argocd -f - <<'EOF'
+          apiVersion: argoproj.io/v1alpha1
+          kind: AppProject
+          metadata: {name: default}
+          spec:
+            sourceRepos: ['*']
+            destinations: [{namespace: '*', server: '*'}]
+            clusterResourceWhitelist: [{group: '*', kind: '*'}]
+          EOF
+          kubectl -n argocd rollout status deploy/argocd-repo-server --timeout=5m
+          kubectl -n argocd rollout status statefulset/argocd-application-controller --timeout=5m
+
+      - name: Install Flux
+        if: matrix.tool == 'flux'
+        run: |
+          kubectl apply --server-side \
+            -f "https://github.com/fluxcd/flux2/releases/download/${FLUX_VERSION}/install.yaml"
+          kubectl -n flux-system rollout status deploy/source-controller --timeout=5m
+          kubectl -n flux-system rollout status deploy/kustomize-controller --timeout=5m
+
+      # Note: TLS verification stays on; the test's private CA comes from ca.crt.
+      - name: Install Kohen
+        run: |
+          helm install kohen deploy/helm/kohen \
+            --namespace kohen-system --create-namespace \
+            --set image.repository=kohen \
+            --set image.tag=e2e \
+            --set image.pullPolicy=Never \
+            --wait --timeout 4m
+
+      - name: A10 coexistence
+        env:
+          GITSERVER_IMAGE: ${{ env.GITSERVER_IMG }}
+          KOHEN_GITOPS: ${{ matrix.tool }}
+        run: go test -tags e2e -count=1 -timeout 20m -v -run '^TestU3GitOpsLive$' ./test/e2e/...
+
+      - name: Diagnostics
+        if: failure()
+        run: |
+          kubectl get deploy app -n "kohen-e2e-live-${{ matrix.tool }}" -o yaml --show-managed-fields || true
+          for kind in applications gitrepositories kustomizations configsyncs; do
+            kubectl get "$kind" -A -o yaml || true
+          done
+          kubectl -n argocd logs statefulset/argocd-application-controller --tail=100 || true
+          kubectl -n flux-system logs deploy/kustomize-controller --tail=100 || true
+          kubectl -n kohen-system logs deploy/kohen --tail=100 || true
+
   uninstall:
     name: A12 uninstall
     runs-on: ubuntu-latest
