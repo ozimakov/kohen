@@ -41,14 +41,14 @@ type Credential struct {
 // noopCleanup is returned when a credential allocates no temporary resources.
 func noopCleanup() error { return nil }
 
-// authMethod builds the go-git AuthMethod for the given transport. It returns a
+// authMethod builds the go-git AuthMethod for the given source. It returns a
 // cleanup function that MUST be called after the fetch completes (it removes any
 // temporary known_hosts file). A nil credential yields anonymous access.
-func (c *Credential) authMethod(kind transportKind) (transport.AuthMethod, func() error, error) {
+func (c *Credential) authMethod(p parsedURL) (transport.AuthMethod, func() error, error) {
 	if c == nil {
-		return nil, noopCleanup, nil
+		c = &Credential{}
 	}
-	switch kind {
+	switch p.kind {
 	case transportHTTPS:
 		if c.Password == "" {
 			return nil, noopCleanup, nil
@@ -61,9 +61,14 @@ func (c *Credential) authMethod(kind transportKind) (transport.AuthMethod, func(
 
 	case transportSSH:
 		if len(c.PrivateKey) == 0 {
-			return nil, noopCleanup, nil
+			return nil, noopCleanup, newError(ReasonAuthFailed,
+				"ssh sources need a credential Secret with ssh-privatekey (spec.source.authSecretRef)")
 		}
-		signer, err := gitssh.NewPublicKeys("git", c.PrivateKey, c.Passphrase)
+		user := p.user
+		if user == "" {
+			user = "git"
+		}
+		signer, err := gitssh.NewPublicKeys(user, c.PrivateKey, c.Passphrase)
 		if err != nil {
 			return nil, noopCleanup, wrapError(ReasonAuthFailed, err, "parsing ssh private key")
 		}

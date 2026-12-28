@@ -44,7 +44,8 @@ func Default() *Config {
 }
 
 // Load reads a YAML/JSON config file and applies defaults. An empty path returns
-// Default().
+// Default(). Unknown keys are an error: a misspelled allow-list must not silently
+// leave the operator unrestricted.
 func Load(path string) (*Config, error) {
 	cfg := Default()
 	if path == "" {
@@ -54,7 +55,7 @@ func Load(path string) (*Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("reading operator config %q: %w", path, err)
 	}
-	if err := yaml.Unmarshal(data, cfg); err != nil {
+	if err := yaml.UnmarshalStrict(data, cfg); err != nil {
 		return nil, fmt.Errorf("parsing operator config %q: %w", path, err)
 	}
 	cfg.applyDefaults()

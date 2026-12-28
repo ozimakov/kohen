@@ -51,7 +51,8 @@ func (r *ConfigSyncReconciler) loadCredential(ctx context.Context, cs *kohenv1al
 	var sec corev1.Secret
 	if err := r.Get(ctx, client.ObjectKey{Namespace: cs.Namespace, Name: ref.Name}, &sec); err != nil {
 		if apierrors.IsNotFound(err) {
-			return nil, fmt.Errorf("git credential secret %q not found", ref.Name)
+			return nil, fmt.Errorf("git credential secret %q not found, or not labeled %s=true",
+				ref.Name, kohenv1alpha1.LabelGitCredential)
 		}
 		return nil, fmt.Errorf("reading git credential secret: %w", err)
 	}

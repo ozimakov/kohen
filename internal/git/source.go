@@ -68,8 +68,8 @@ type Source interface {
 // Options configures a Client.
 type Options struct {
 	// AllowList restricts which source URLs may be fetched (R-AUTH.3). Empty
-	// permits any host; operators are advised to set one. Entries are hosts
-	// (matching subdomains) or URL prefixes (containing "/").
+	// permits any host; operators are advised to set one. See parseAllowList for
+	// the entry format; an invalid list blocks every source.
 	AllowList []string
 	// AllowLocalTransport permits filesystem/file:// sources. Off by default;
 	// intended for test fixtures and never for production.
@@ -91,7 +91,8 @@ type Options struct {
 
 // Client is the default Source implementation.
 type Client struct {
-	allowList           []string
+	allowList           []allowEntry
+	allowListErr        error
 	allowLocalTransport bool
 	allowLoopback       bool
 	resolver            Resolver
@@ -99,11 +100,13 @@ type Client struct {
 }
 
 // NewClient returns a Client configured with opts. It also installs the
-// process-wide safe HTTPS transport so redirects are guarded (R-AUTH.7).
+// process-wide guarded transports (R-AUTH.7).
 func NewClient(opts Options) *Client {
-	installSafeHTTPTransport(opts.Resolver)
+	installTransports()
+	allowList, err := parseAllowList(opts.AllowList)
 	c := &Client{
-		allowList:           opts.AllowList,
+		allowList:           allowList,
+		allowListErr:        err,
 		allowLocalTransport: opts.AllowLocalTransport,
 		allowLoopback:       opts.AllowLoopback,
 		resolver:            opts.Resolver,
@@ -119,6 +122,7 @@ var _ Source = (*Client)(nil)
 // Fetch implements Source.
 func (c *Client) Fetch(ctx context.Context, ref Reference, cred *Credential) (*Result, error) {
 	ref = ref.withDefaults()
+	ctx = context.WithValue(ctx, clientKey{}, c)
 
 	p, err := parseURL(ref.URL, c.allowLocalTransport)
 	if err != nil {
@@ -132,7 +136,7 @@ func (c *Client) Fetch(ctx context.Context, ref Reference, cred *Credential) (*R
 		return nil, err
 	}
 
-	auth, cleanupAuth, err := cred.authMethod(p.kind)
+	auth, cleanupAuth, err := cred.authMethod(p)
 	if err != nil {
 		return nil, err
 	}
@@ -220,7 +224,9 @@ func (c *Client) resolveRef(ctx context.Context, p parsedURL, auth transport.Aut
 		Name: "origin",
 		URLs: []string{p.raw},
 	})
-	refs, err := remote.ListContext(ctx, &gogit.ListOptions{Auth: auth, InsecureSkipTLS: insecureTLS})
+	refs, err := remote.ListContext(ctx, &gogit.ListOptions{
+		Auth: auth, InsecureSkipTLS: insecureTLS, ProxyOptions: c.proxyOptions(p.kind),
+	})
 	if err != nil {
 		return resolvedRef{}, classifyTransportError(err, "listing remote refs")
 	}
@@ -264,6 +270,7 @@ func (c *Client) checkout(ctx context.Context, dir string, p parsedURL, auth tra
 			URL:             p.raw,
 			Auth:            auth,
 			InsecureSkipTLS: insecureTLS,
+			ProxyOptions:    c.proxyOptions(p.kind),
 			Tags:            gogit.AllTags,
 		})
 		if err != nil {
@@ -289,6 +296,7 @@ func (c *Client) checkout(ctx context.Context, dir string, p parsedURL, auth tra
 		ReferenceName:   rr.name,
 		SingleBranch:    true,
 		InsecureSkipTLS: insecureTLS,
+		ProxyOptions:    c.proxyOptions(p.kind),
 	}
 	// Shallow fetch is an optimization that the local transport does not
 	// support; only enable it for real remotes.
@@ -307,8 +315,16 @@ func (c *Client) checkout(ctx context.Context, dir string, p parsedURL, auth tra
 }
 
 // classifyTransportError maps go-git transport errors to the SPEC condition
-// reasons, distinguishing authentication failures from generic fetch failures.
+// reasons: blocked connections, authentication failures, and everything else.
 func classifyTransportError(err error, action string) *Error {
+	var unexpected *plumbing.UnexpectedError // does not implement Unwrap
+	if errors.As(err, &unexpected) {
+		err = unexpected.Err
+	}
+	var guard *Error
+	if errors.As(err, &guard) {
+		return guard
+	}
 	if errors.Is(err, transport.ErrAuthenticationRequired) ||
 		errors.Is(err, transport.ErrAuthorizationFailed) {
 		return wrapError(ReasonAuthFailed, err, "%s", action)

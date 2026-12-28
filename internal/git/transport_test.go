@@ -3,6 +3,10 @@ package git
 import (
 	"context"
 	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
 	"testing"
 )
 
@@ -29,40 +33,95 @@ func TestGuardRedirect(t *testing.T) {
 		"evil.example.com": ipAddrs("169.254.169.254"),
 		"ok.example.com":   ipAddrs("93.184.216.34"),
 	}
-	ctx := context.Background()
-
 	tests := []struct {
-		name    string
-		scheme  string
-		host    string
-		wantErr bool
+		name      string
+		allowList []string
+		target    string
+		wantErr   bool
 	}{
-		{"https to public host", "https", "ok.example.com", false},
-		{"https to metadata IP literal", "https", "169.254.169.254", true},
-		{"https to loopback literal", "https", "127.0.0.1", true},
-		{"https redirect to metadata via DNS", "https", "evil.example.com", true},
-		{"downgrade to http blocked", "http", "ok.example.com", true},
-		{"downgrade to file blocked", "file", "ok.example.com", true},
+		{name: "public host", target: "https://ok.example.com/x/info/refs?service=git-upload-pack"},
+		{name: "metadata IP literal", target: "https://169.254.169.254/", wantErr: true},
+		{name: "loopback literal", target: "https://127.0.0.1/", wantErr: true},
+		{name: "metadata via DNS", target: "https://evil.example.com/", wantErr: true},
+		{name: "downgrade to http", target: "http://ok.example.com/", wantErr: true},
+		{name: "downgrade to file", target: "file://ok.example.com/", wantErr: true},
+		{name: "on the allow-list", allowList: []string{"https://ok.example.com/team/repo"},
+			target: "https://ok.example.com/team/repo/info/refs?service=git-upload-pack"},
+		{name: "off the allow-list", allowList: []string{"github.com"},
+			target: "https://ok.example.com/team/repo/info/refs", wantErr: true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			err := guardRedirect(ctx, res, tc.scheme, tc.host)
-			if tc.wantErr && err == nil {
-				t.Fatalf("expected redirect to be blocked")
+			u, err := url.Parse(tc.target)
+			if err != nil {
+				t.Fatal(err)
 			}
-			if !tc.wantErr && err != nil {
-				t.Fatalf("expected redirect to be allowed, got %v", err)
+			err = NewClient(Options{Resolver: res, AllowList: tc.allowList}).guardRedirect(context.Background(), u)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("err = %v, wantErr %v", err, tc.wantErr)
 			}
 		})
 	}
 }
 
-func TestGuardResolvedHostBlocksMetadata(t *testing.T) {
-	res := mapResolver{"meta": ipAddrs("169.254.169.254")}
-	if err := guardResolvedHost(context.Background(), res, "meta"); err == nil {
-		t.Fatal("expected metadata host to be blocked after resolution")
+// TestDialBlocksRebinding: the early check sees a public address, the actual
+// connection would go to loopback.
+func TestDialBlocksRebinding(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if err := guardResolvedHost(context.Background(), res, "203.0.113.7"); err != nil {
-		t.Fatalf("public IP literal should be allowed: %v", err)
+	defer func() { _ = l.Close() }()
+	go func() {
+		if conn, err := l.Accept(); err == nil {
+			t.Error("connected to a blocked address")
+			_ = conn.Close()
+		}
+	}()
+	_, port, _ := net.SplitHostPort(l.Addr().String())
+
+	c := NewClient(Options{Resolver: mapResolver{"localhost": ipAddrs("93.184.216.34")}})
+	cred := &Credential{PrivateKey: testRSAKeyPEM(t), InsecureIgnoreHostKey: true, InsecureSkipTLSVerify: true}
+	for _, raw := range []string{"https://localhost:" + port + "/x.git", "ssh://git@localhost:" + port + "/x.git"} {
+		_, err := c.Fetch(context.Background(), Reference{URL: raw}, cred)
+		if r, _ := ReasonOf(err); r != ReasonSourceNotAllowed {
+			t.Errorf("%s: reason = %v, want SourceNotAllowed (err %v)", raw, r, err)
+		}
+	}
+}
+
+func TestDialerExemptsProxy(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = l.Close() }()
+	addr := l.Addr().String()
+	conn, err := guardedDialer{isProxy: func(a string) bool { return a == addr }}.Dial("tcp", addr)
+	if err != nil {
+		t.Fatalf("egress proxy on loopback blocked: %v", err)
+	}
+	_ = conn.Close()
+}
+
+// TestHTTPRedirectHonorsAllowList fetches through a redirect to another origin.
+func TestHTTPRedirectHonorsAllowList(t *testing.T) {
+	srv := newHTTPGitServer(t, "", "")
+	origin := strings.TrimSuffix(srv.url, "/repo.git")
+	front := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, origin+r.URL.RequestURI(), http.StatusMovedPermanently)
+	}))
+	defer front.Close()
+	ref := Reference{URL: front.URL + "/repo.git", Ref: "main"}
+
+	res, err := httpClient(front.URL, origin).Fetch(context.Background(), ref, insecureCred("", ""))
+	if err != nil {
+		t.Fatalf("redirect within the allow-list: %v", err)
+	}
+	_ = res.Cleanup()
+
+	_, err = httpClient(front.URL).Fetch(context.Background(), ref, insecureCred("", ""))
+	if r, _ := ReasonOf(err); r != ReasonSourceNotAllowed {
+		t.Fatalf("reason = %v, want SourceNotAllowed (err %v)", r, err)
 	}
 }

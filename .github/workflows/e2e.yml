@@ -131,7 +131,7 @@ jobs:
 
       # U2 install: allow-list the fake store (so the store guard rail is live),
       # a short maxDegradedDuration (so MaxDegradedExceeded is reachable in-test),
-      # and a source allow-list that permits every in-cluster gitserver while
+      # and a source allow-list that permits every in-cluster Service while
       # rejecting other hosts (for the disallowed-URL abuse case).
       - name: Install Kohen via Helm (U2 config)
         run: |
@@ -143,7 +143,7 @@ jobs:
             --set operatorConfig.allowInsecureGitTLS=true \
             --set operatorConfig.maxDegradedDuration=45s \
             --set 'operatorConfig.secretStoreAllowList={fake-store}' \
-            --set 'operatorConfig.sourceAllowList={https://gitserver.}' \
+            --set 'operatorConfig.sourceAllowList={svc}' \
             --wait --timeout 4m
 
       - name: Run U2 secret e2e suite

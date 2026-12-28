@@ -20,6 +20,7 @@ import (
 	kohenv1alpha1 "github.com/ozimakov/kohen/api/v1alpha1"
 	"github.com/ozimakov/kohen/internal/config"
 	"github.com/ozimakov/kohen/internal/controller"
+	"github.com/ozimakov/kohen/internal/git"
 	"github.com/ozimakov/kohen/internal/redact"
 	"github.com/ozimakov/kohen/internal/version"
 )
@@ -55,6 +56,10 @@ func main() {
 
 	opCfg, err := config.Load(configPath)
 	if err != nil {
+		setupLog.Error(err, "loading operator config")
+		os.Exit(1)
+	}
+	if err := git.ValidateAllowList(opCfg.SourceAllowList); err != nil {
 		setupLog.Error(err, "loading operator config")
 		os.Exit(1)
 	}

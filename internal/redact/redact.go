@@ -9,6 +9,8 @@
 package redact
 
 import (
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 
@@ -62,8 +64,11 @@ func (r *Redactor) Add(secrets ...string) {
 
 // rebuild recreates the replacer. Caller must hold the write lock.
 func (r *Redactor) rebuild() {
-	pairs := make([]string, 0, len(r.secrets)*2)
-	for s := range r.secrets {
+	// Longest first: where several secrets match at the same position the first
+	// pair wins, and a shorter one would leave the tail of the longer in the clear.
+	secrets := slices.SortedFunc(maps.Keys(r.secrets), func(a, b string) int { return len(b) - len(a) })
+	pairs := make([]string, 0, len(secrets)*2)
+	for _, s := range secrets {
 		pairs = append(pairs, s, Placeholder)
 	}
 	r.replacer = strings.NewReplacer(pairs...)
