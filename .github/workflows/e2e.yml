@@ -129,6 +129,18 @@ jobs:
             --set installCRDs=true \
             --wait --timeout 5m
 
+      - name: Install Sealed Secrets
+        env:
+          VERSION: 0.41.2
+          KUBESEAL_SHA256: 666b5db6788ad1dedb56e2d97064e1cc3779aa77bbd6f4b56b62beeb1941ed79
+        run: |
+          base="https://github.com/bitnami-labs/sealed-secrets/releases/download/v${VERSION}"
+          curl -fsSL --retry 5 -o /tmp/kubeseal.tgz "${base}/kubeseal-${VERSION}-linux-amd64.tar.gz"
+          echo "${KUBESEAL_SHA256}  /tmp/kubeseal.tgz" | sha256sum -c -
+          sudo tar xzf /tmp/kubeseal.tgz -C /usr/local/bin kubeseal
+          kubectl apply -f "${base}/controller.yaml"
+          kubectl -n kube-system rollout status deploy/sealed-secrets-controller --timeout=4m
+
       # U2 install: allow-list the fake store (so the store guard rail is live),
       # a short maxDegradedDuration (so MaxDegradedExceeded is reachable in-test),
       # and a source allow-list that permits every in-cluster Service while

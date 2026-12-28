@@ -65,12 +65,15 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 - apiGroups: ["apps"]
   resources: ["deployments", "statefulsets", "daemonsets"]
   verbs: ["get", "list", "watch", "patch"]
-# ExternalSecret apply-if-present + await/resolve (Phase 2, SPEC §8.2/§8.3).
-# Kohen applies (owns + prunes) recognized ExternalSecret manifests found in
+# Secret manifest apply-if-present + await/resolve (Phase 2, SPEC §8.2/§8.3).
+# Kohen applies (owns + prunes) recognized ExternalSecret and SealedSecret manifests found in
 # git and reads them to gate readiness; it never reads the backing Secret
 # material via this role beyond the secrets get/list/watch above.
 - apiGroups: ["external-secrets.io"]
   resources: ["externalsecrets"]
+  verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+- apiGroups: ["bitnami.com"]
+  resources: ["sealedsecrets"]
   verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
 {{- end -}}
 

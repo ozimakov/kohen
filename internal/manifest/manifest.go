@@ -1,8 +1,9 @@
 // Package manifest provides lightweight recognition of Kubernetes manifests
 // that Kohen treats specially when reading a git config tree.
 //
-// In v1 the only recognized apply-if-present manifest is the External Secrets
-// Operator ExternalSecret (SPEC R7.6, §8.2). Recognition is intentionally
+// The apply-if-present manifests are the External Secrets Operator's
+// ExternalSecret and the Sealed Secrets controller's SealedSecret (SPEC R7.6,
+// §8.2). Recognition is intentionally
 // minimal: it inspects only the apiVersion/kind of each YAML document and never
 // interprets the object's contents. The renderer (S1.2) uses this to exclude
 // such files from ConfigMap keys; the apply engine (S2.4) will reuse it to
@@ -21,6 +22,12 @@ const ExternalSecretsGroup = "external-secrets.io"
 
 // ExternalSecretKind is the kind of an ExternalSecret resource.
 const ExternalSecretKind = "ExternalSecret"
+
+// SealedSecretsGroup is the API group of the Sealed Secrets controller.
+const SealedSecretsGroup = "bitnami.com"
+
+// SealedSecretKind is the kind of a SealedSecret resource.
+const SealedSecretKind = "SealedSecret"
 
 // typeMeta mirrors the two fields we need to classify a manifest. Unknown YAML
 // fields are ignored by the decoder, so arbitrary config documents decode into

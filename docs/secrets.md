@@ -7,12 +7,13 @@ It is exercised end-to-end on `kind` with a real External Secrets Operator
 - **`externalSecret`** — an [External Secrets Operator](https://external-secrets.io)
   `ExternalSecret` (the recommended path; ESO fetches from Vault/AWS/GCP/…).
 - **`nativeSecret`** — a pre-existing Kubernetes `Secret` (created by
-  cert-manager, another controller, or `kubectl`).
+  cert-manager, another controller, or `kubectl`), or one produced by a
+  [`SealedSecret`](#sealed-secrets) committed to git.
 
 Kohen **never reads or produces secret material** (design principle P2). It only
 *awaits* a secret's readiness and *wires* the resulting `Secret` into the
-workload as files or env vars, and — for ESO — *applies* the `ExternalSecret`
-manifest committed to git. The secret value reaches the pod through the backing
+workload as files or env vars, and *applies* the `ExternalSecret` and
+`SealedSecret` manifests committed to git. The secret value reaches the pod through the backing
 `Secret` only; it never appears in git, logs, events, or `ConfigSync` status
 (`SPEC.md` R8.3 / TM9).
 
@@ -104,6 +105,23 @@ spec:
         envVar: DB_PASSWORD
         key: password
 ```
+
+### Sealed Secrets
+
+Commit a [`SealedSecret`](https://github.com/bitnami-labs/sealed-secrets) under
+`spec.path` and reference the `Secret` it produces with `backend: nativeSecret`:
+
+```bash
+kubectl create secret generic checkout-db -n checkout --dry-run=client \
+  --from-literal=password=<PASSWORD> -o yaml | kubeseal --format yaml > checkout-db.yaml
+```
+
+Kohen applies the `SealedSecret`, owns it, deletes it when it leaves git, and keeps
+it out of the `ConfigMap`. The workload rolls only after the Sealed Secrets
+controller has unsealed the current version; until then `ManifestsApplied` is
+`False/ManifestNotReady`, with the controller's message if it cannot decrypt.
+This relies on the controller reporting status, which it does unless started with
+`--update-status=false`.
 
 The rotation token is **metadata-only** — the `Secret`'s `resourceVersion` and
 its sorted key set (R8.10) — so Kohen detects rotation without reading values.
@@ -212,14 +230,16 @@ kinds (R-AUTH.4/R-AUTH.5, TM2/TM3). Configure them at install time (`SPEC.md`
 
 Additional guard rails, always on:
 
-- **Only `external-secrets.io/ExternalSecret`** (namespaced) may be applied from
-  git — never cluster-scoped secret CRs (e.g. `ClusterExternalSecret`).
+- **Only `external-secrets.io/ExternalSecret` and `bitnami.com/SealedSecret`**
+  (both namespaced) may be applied from git — never cluster-scoped secret CRs
+  (e.g. `ClusterExternalSecret`).
 - An applied manifest **must target the `ConfigSync`'s namespace** (an explicit
   foreign `metadata.namespace` is rejected).
 - Kohen **never adopts** a pre-existing, un-owned object of the same name (R8.8).
 
-> **Security note.** Because a `ConfigSync` can cause an `ExternalSecret` to be
-> applied, "who may create a `ConfigSync`" is as sensitive as "who may create a
+> **Security note.** Whoever can write to `spec.path` can create `Secret`s in the
+> namespace through these manifests, including their type and labels. Because a `ConfigSync` can cause them to
+> be applied, "who may create a `ConfigSync`" is as sensitive as "who may create a
 > Pod that mounts a Secret" (R-AUTH.1). Set `secretStoreAllowList` in production
 > so a compromised config repo cannot pull from an arbitrary store.
 
@@ -227,8 +247,10 @@ Additional guard rails, always on:
 
 ```
 Does the secret already live in a Kubernetes Secret you control the lifecycle of
-(cert-manager, sealed-secrets, another operator)?
+(cert-manager, another operator)?
 ├─ Yes → backend: nativeSecret  (Kohen awaits + wires it; no manifest to commit)
+├─ No, but it can live encrypted in git
+│  └─ Use Sealed Secrets: commit the SealedSecret and set backend: nativeSecret.
 └─ No — it lives in an external store (Vault, AWS/GCP/Azure SM, …)?
    └─ Use External Secrets Operator:
       1. Platform team installs ESO and a SecretStore/ClusterSecretStore
@@ -241,7 +263,8 @@ Does the secret already live in a Kubernetes Secret you control the lifecycle of
 
 Rule of thumb: **native** for secrets another in-cluster controller already
 materializes; **ESO** for anything that originates in an external secret manager
-(Vault being the canonical case). Sealed Secrets is planned for a later release.
+(Vault being the canonical case). **Sealed Secrets** for teams
+without one that want everything in git.
 
 ## 9. Troubleshooting
 
@@ -258,7 +281,8 @@ Read `status.conditions` (`SecretsReady`, `ManifestsApplied`) and events with
 | `BackendNotReady` | `SecretsReady=False` | ESO hasn't reported `Ready=True` (or the ESO CRD isn't installed). Check the `ExternalSecret` and ESO. |
 | `StoreNotAllowed` | `ManifestsApplied=False` | The `ExternalSecret` references a store outside `secretStoreAllowList`. Fix the manifest or the allow-list. |
 | `ManifestNamespaceViolation` | `ManifestsApplied=False` | An applied manifest sets a foreign `metadata.namespace`. Remove it (same-namespace only). |
-| `ManifestKindNotAllowed` | `ManifestsApplied=False` | A committed manifest is a kind Kohen won't apply (only `ExternalSecret`). |
+| `ManifestKindNotAllowed` | `ManifestsApplied=False` | A committed manifest is a kind Kohen won't apply (only `ExternalSecret` and `SealedSecret`). |
+| `ManifestNotReady` | `ManifestsApplied=False` | A `SealedSecret` is not unsealed yet, or cannot be. Read the message; reseal for this cluster, namespace and name. |
 | `ManifestApplyFailed` | `ManifestsApplied=False` | Apply/prune error, or a pre-existing un-owned object of the same name (no adoption). |
 
 No secret value ever appears in these conditions, events, or status — only the

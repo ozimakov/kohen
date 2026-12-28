@@ -12,6 +12,8 @@ adheres to [Semantic Versioning](https://semver.org/).
   and `Ready` reports `Unknown/Suspended`. `kubectl get configsync` shows the
   reason of the `Ready` condition
 - `DaemonSet` targets (`workloadRef.kind: DaemonSet`)
+- Sealed Secrets: a `SealedSecret` under `spec.path` is applied, and the workload
+  rolls once it is unsealed
 - `ca.crt` in the git credential Secret trusts a private CA for HTTPS, so
   self-hosted git no longer needs `insecure-skip-tls-verify`
 - Helm chart: `ServiceMonitor`, `PodDisruptionBudget`, `NetworkPolicy` (all off by

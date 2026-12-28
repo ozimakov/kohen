@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -362,5 +363,95 @@ func TestESOJourneyFirstResolutionThenReady(t *testing.T) {
 	d := getDeploy(t, env, "esoapp")
 	if e := d.Spec.Template.Spec.Containers[0].Env; len(e) != 1 || e[0].ValueFrom.SecretKeyRef.Name != "db-secret" {
 		t.Errorf("want env from the ExternalSecret's target Secret db-secret, got %+v", e)
+	}
+}
+
+// TestSealedSecret: a committed SealedSecret is applied, gates the rollout until
+// its controller has unsealed the current version, and is pruned when removed.
+func TestSealedSecret(t *testing.T) {
+	env := testenv.Start(t, "test/crds")
+	ctx := context.Background()
+	makeDeployment(t, env, "app")
+	key := client.ObjectKeyFromObject(makeConfigSyncWithRefs(t, env, "sync", "app", kohenv1alpha1.RolloutAuto,
+		[]kohenv1alpha1.SecretReference{envRef("db", "db", "DB_PASSWORD", "password")}))
+	sealed := func(data string) string {
+		return "apiVersion: bitnami.com/v1alpha1\nkind: SealedSecret\nmetadata:\n  name: db\nspec:\n  encryptedData:\n    password: " + data + "\n"
+	}
+	f := &fakeFetcher{dir: fixtureDir(t, map[string]string{"app.yaml": "a: 1\n", "db.yaml": sealed("one")}), commit: "aaaaaaaaaaaa1111"}
+	// A store allow-list does not concern SealedSecrets.
+	r := newReconcilerReal(env, f, &config.Config{SecretStoreAllowList: []string{"vault"}})
+
+	get := func() (*unstructured.Unstructured, error) {
+		u := &unstructured.Unstructured{}
+		u.SetGroupVersionKind(schema.GroupVersionKind{Group: "bitnami.com", Version: "v1alpha1", Kind: "SealedSecret"})
+		return u, env.Client.Get(ctx, client.ObjectKey{Namespace: "default", Name: "db"}, u)
+	}
+	// report plays the Sealed Secrets controller.
+	report := func(synced, msg string) {
+		t.Helper()
+		u, err := get()
+		if err != nil {
+			t.Fatal(err)
+		}
+		u.Object["status"] = map[string]any{
+			"observedGeneration": u.GetGeneration(),
+			"conditions":         []any{map[string]any{"type": "Synced", "status": synced, "message": msg}},
+		}
+		if err := env.Client.Status().Update(ctx, u); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stamp := func() string {
+		return getDeploy(t, env, "app").Spec.Template.Annotations[kohenv1alpha1.AnnotationConfigSHA]
+	}
+
+	reconcileN(t, r, key, 2)
+	if got := manifestsAppliedReason(getCS(t, env, key)); got != kohenv1alpha1.ReasonManifestNotReady || stamp() != "" {
+		t.Fatalf("before unsealing: reason %q, stamp %q", got, stamp())
+	}
+
+	if err := env.Client.Create(ctx, &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "db", Namespace: "default"},
+		Data:       map[string][]byte{"password": []byte("x")},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	report("True", "")
+	reconcileN(t, r, key, 1)
+	first := stamp()
+	if got := manifestsAppliedReason(getCS(t, env, key)); got != kohenv1alpha1.ReasonSynced || first == "" {
+		t.Fatalf("after unsealing: reason %q, stamp %q", got, first)
+	}
+
+	f.dir, f.commit = fixtureDir(t, map[string]string{"app.yaml": "a: 2\n", "db.yaml": sealed("two")}), "bbbbbbbbbbbb2222"
+	reconcileN(t, r, key, 1)
+	if stamp() != first {
+		t.Error("rolled out before the new SealedSecret was unsealed")
+	}
+	report("False", "no key could decrypt secret")
+	reconcileN(t, r, key, 1)
+	c := meta.FindStatusCondition(getCS(t, env, key).Status.Conditions, kohenv1alpha1.ConditionManifestsApplied)
+	if c.Reason != kohenv1alpha1.ReasonManifestNotReady || !strings.Contains(c.Message, "no key could decrypt") || stamp() != first {
+		t.Errorf("undecryptable: condition %+v, stamp %q", c, stamp())
+	}
+	report("True", "")
+	reconcileN(t, r, key, 1)
+	if stamp() == first {
+		t.Error("not rolled out after unsealing")
+	}
+
+	f.dir, f.commit = fixtureDir(t, map[string]string{"app.yaml": "a: 2\n"}), "cccccccccccc3333"
+	reconcileN(t, r, key, 1)
+	finishRollout(t, env, "app")
+	reconcileN(t, r, key, 1)
+	if _, err := get(); err != nil {
+		t.Errorf("SealedSecret deleted while secretRefs names it: %v", err)
+	}
+	editSpec(t, env, key, func(s *kohenv1alpha1.ConfigSyncSpec) { s.SecretRefs = nil })
+	reconcileN(t, r, key, 1)
+	finishRollout(t, env, "app")
+	reconcileN(t, r, key, 1)
+	if _, err := get(); !apierrors.IsNotFound(err) {
+		t.Errorf("SealedSecret not pruned: %v", err)
 	}
 }

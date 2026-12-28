@@ -169,7 +169,7 @@ to `__` in the key. Rendering fails closed if the result exceeds the ~1 MiB
 `spec.secretRefs[]` lets a workload consume secrets alongside its config. Two
 backends are supported: `externalSecret` (an External Secrets Operator
 `ExternalSecret`, applied from git and awaited) and `nativeSecret` (a
-pre-existing `Secret`). Each is surfaced as a `file` (mounted volume, live
+pre-existing `Secret`, or the one behind a `SealedSecret` in git). Each is surfaced as a `file` (mounted volume, live
 in-place updates) or `env` (a `valueFrom.secretKeyRef` entry, rotation rolls the
 workload unless `rolloutOnRotate: false`). Kohen never reads the secret value;
 the readiness policy fails closed on first resolution and fails safe (last-good)

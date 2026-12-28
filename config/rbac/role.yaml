@@ -43,6 +43,18 @@ rules:
   - patch
   - watch
 - apiGroups:
+  - bitnami.com
+  resources:
+  - sealedsecrets
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
   - external-secrets.io
   resources:
   - externalsecrets
