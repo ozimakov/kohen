@@ -6,6 +6,11 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.1.0] — 2026-12-28
+
+New features, compatible with 1.0.0. The CRD changes, so
+[update it](./docs/upgrade-uninstall.md) before the operator.
+
 ### Added
 
 - `spec.suspend` pauses a sync without deleting it: nothing is fetched or changed,
@@ -20,6 +25,11 @@ adheres to [Semantic Versioning](https://semver.org/).
   default), `extraEnv`, and a size limit for the checkout volume
   (`tmpVolume.sizeLimit`, 2Gi)
 - Helm chart: `values.schema.json` rejects misspelled or malformed values
+
+### Documentation
+
+- Argo CD (with Server-Side Apply) and Flux need no ignore rules next to Kohen.
+  CI now verifies this against both
 
 ## [1.0.0] — 2026-12-28
 
@@ -125,6 +135,7 @@ First public build.
 - Closed nested-path key separator (`__`); documented poll-bounded rotation
 - Kubernetes floor aligned to **1.28+**; SECURITY supports **1.0.x**
 
-[Unreleased]: https://github.com/ozimakov/kohen/compare/v1.0.0...main
+[Unreleased]: https://github.com/ozimakov/kohen/compare/v1.1.0...main
+[1.1.0]: https://github.com/ozimakov/kohen/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/ozimakov/kohen/compare/1.0.0-rc.1...v1.0.0
 [1.0.0-rc.1]: https://github.com/ozimakov/kohen/releases/tag/1.0.0-rc.1

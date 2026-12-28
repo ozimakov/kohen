@@ -40,7 +40,7 @@ Upgrades roll the operator Deployment when the image or config changes. Running
 `ConfigSync` resources continue to reconcile.
 
 ```bash
-VERSION=1.0.0
+VERSION=1.1.0
 CHART=oci://ghcr.io/ozimakov/kohen/charts/kohen
 
 # 1) CRDs
@@ -86,7 +86,7 @@ for namespaced scope):
 
 ```bash
 kubectl apply --server-side --force-conflicts \
-  -f https://github.com/ozimakov/kohen/releases/download/v1.0.0/kohen.yaml
+  -f https://github.com/ozimakov/kohen/releases/download/v1.1.0/kohen.yaml
 kubectl -n kohen-system rollout status deploy/kohen
 ```
 

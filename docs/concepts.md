@@ -48,5 +48,5 @@ mode in v1.
 ## GitOps coexistence
 
 Kohen merges only its owned fields. Argo CD / Flux must use **Server-Side
-Apply** and the documented ignore rules — see
+Apply**; no ignore rules are needed — see
 [Getting Started & GitOps](./getting-started-and-gitops.md#gitops-coexistence).

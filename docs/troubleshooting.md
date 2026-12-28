@@ -43,7 +43,7 @@ Map symptoms to `ConfigSync` conditions (SPEC §11.4, R10.2). Run
 | No such container | `WorkloadWired=False/ContainerNotFound` | Fix `wiring.container` |
 | `SealedSecret` not unsealed | `ManifestsApplied=False/ManifestNotReady` | Read the condition message; reseal for this cluster, namespace and name |
 | OnDelete / Recreate strategy | `WorkloadWired=False/UnsupportedStrategy` | Use rolling strategy or `rollout: none` |
-| GitOps stripped fields | `WorkloadWired=False/ApplyConflict` | Apply [GitOps ignore rules](./getting-started-and-gitops.md#gitops-coexistence) |
+| GitOps stripped fields | `WorkloadWired=False/ApplyConflict` | Use Server-Side Apply and do not declare Kohen's fields in git; see [GitOps coexistence](./getting-started-and-gitops.md#gitops-coexistence) |
 | Duplicate sync | `WorkloadWired=False/SingletonViolation` | Remove extra `ConfigSync` on same workload |
 | Rollout stuck | `RolloutComplete=False/RollingOut` or `ProgressDeadlineExceeded` | Check pod crash loop; pin prior ref to roll back |
 
