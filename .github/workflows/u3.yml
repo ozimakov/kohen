@@ -206,6 +206,9 @@ jobs:
           kubectl create namespace argocd
           kubectl apply -n argocd --server-side \
             -f "https://raw.githubusercontent.com/argoproj/argo-cd/${ARGOCD_VERSION}/manifests/core-install.yaml"
+          # Argo CD's own network policies are not under test, and kind has dropped
+          # the controller's connections to Redis with them.
+          kubectl -n argocd delete networkpolicy --all
           # Not "kubectl wait": it fails on a CRD that has no status yet.
           timeout 60 bash -c 'until kubectl get appprojects.argoproj.io -A; do sleep 1; done'
           # The default project is normally created by the API server, which the
@@ -219,6 +222,7 @@ jobs:
             destinations: [{namespace: '*', server: '*'}]
             clusterResourceWhitelist: [{group: '*', kind: '*'}]
           EOF
+          kubectl -n argocd rollout status deploy/argocd-redis --timeout=5m
           kubectl -n argocd rollout status deploy/argocd-repo-server --timeout=5m
           kubectl -n argocd rollout status statefulset/argocd-application-controller --timeout=5m
 
