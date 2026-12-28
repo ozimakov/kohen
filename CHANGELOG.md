@@ -13,6 +13,19 @@ adheres to [Semantic Versioning](https://semver.org/).
   does when the content differs. The config version is
   `git:<commit>-cfg:<content-hash>[-sec:<hash>]`; stamps written by 1.0.0-rc.1
   are recognized, so upgrading restarts nothing
+- Edits to `wiring`, `configMap.name`, and `secretRefs` reach the workload right
+  away instead of with the next commit, and wiring that another client stripped
+  is restored
+- Changing `workloadRef` removes Kohen's fields from the previous workload once
+  the new one is wired
+- An `ExternalSecret` whose `spec.target.name` differs from its own name is wired
+  to the Secret it creates, not to a nonexistent one
+- Replaced ConfigMaps and removed ExternalSecrets are deleted only after the
+  rollout, so pods of the previous version can still start
+- Switching `rollout` between `auto` and `none` does not restart the workload
+- `ContainerNotFound` and `WireFailed` are reported by name in metrics
+- The one-`ConfigSync`-per-workload check no longer passes when it cannot list
+  ConfigSyncs, and `ProgressDeadlineExceeded` is counted once per stuck rollout
 
 ### Changed
 

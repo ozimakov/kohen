@@ -136,6 +136,8 @@ func wireConditionReason(err error) string {
 func knownWireReason(reason string) string {
 	switch reason {
 	case kohenv1alpha1.ReasonWorkloadNotFound,
+		kohenv1alpha1.ReasonContainerNotFound,
+		kohenv1alpha1.ReasonWireFailed,
 		kohenv1alpha1.ReasonUnsupportedStrategy,
 		kohenv1alpha1.ReasonApplyConflict,
 		kohenv1alpha1.ReasonSingletonViolation,

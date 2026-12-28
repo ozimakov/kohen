@@ -16,21 +16,22 @@ import (
 
 // resolveSecrets runs the resolution framework over spec.secretRefs, sets the
 // per-reference status and the SecretsReady condition, and returns the
-// aggregate readiness Decision (SPEC §8, R8.4/R8.9/R8.11). It mutates cs.Status
-// but does NOT wire or stamp — the caller gates advancing on Decision.AllReady.
+// aggregate readiness Decision (SPEC §8, R8.4/R8.9/R8.11) with the backing
+// Secret name of each resolved reference. It mutates cs.Status but does NOT wire
+// or stamp — the caller gates advancing on Decision.AllReady.
 //
 // Prior status is read before it is overwritten: a reference is "established"
 // (eligible for update fail-safe) only if it was previously resolved AND the
 // workload already carries a rolled version; degradedSince is derived from the
 // SecretsReady condition's last transition so bounded degradation (R8.11) is
 // measured from the start of the outage, not reset each reconcile.
-func (r *ConfigSyncReconciler) resolveSecrets(ctx context.Context, cs *kohenv1alpha1.ConfigSync, now time.Time) secret.Decision {
+func (r *ConfigSyncReconciler) resolveSecrets(ctx context.Context, cs *kohenv1alpha1.ConfigSync, now time.Time) (secret.Decision, map[string]string) {
 	refs := cs.Spec.SecretRefs
 	if len(refs) == 0 {
 		cs.Status.SecretRefs = nil
 		d := secret.Evaluate(nil, time.Time{}, 0, now)
 		setCondition(cs, kohenv1alpha1.ConditionSecretsReady, metav1.ConditionTrue, d.Reason, d.Message)
-		return d
+		return d, nil
 	}
 
 	// Establishment is sticky (persisted per reference): a reference is eligible
@@ -55,6 +56,7 @@ func (r *ConfigSyncReconciler) resolveSecrets(ctx context.Context, cs *kohenv1al
 
 	evals := make([]secret.EvaluatedRef, 0, len(refs))
 	newStatus := make([]kohenv1alpha1.SecretRefStatus, 0, len(refs))
+	backing := make(map[string]string, len(refs))
 	for i := range refs {
 		ref := &refs[i]
 		res := r.resolveOne(ctx, cs.Namespace, ref)
@@ -69,6 +71,7 @@ func (r *ConfigSyncReconciler) resolveSecrets(ctx context.Context, cs *kohenv1al
 			}
 			metrics.SecretResolveTotal.WithLabelValues(result).Inc()
 		}
+		backing[ref.Name] = res.SecretName
 		evals = append(evals, secret.EvaluatedRef{
 			Name:            ref.Name,
 			EnvSurfaced:     ref.Surface.As == kohenv1alpha1.SurfaceEnv,
@@ -95,7 +98,7 @@ func (r *ConfigSyncReconciler) resolveSecrets(ctx context.Context, cs *kohenv1al
 		status = metav1.ConditionFalse
 	}
 	setCondition(cs, kohenv1alpha1.ConditionSecretsReady, status, decision.Reason, r.redactMsg(decision.Message))
-	return decision
+	return decision, backing
 }
 
 // markSecretsEstablished sets the sticky Established marker on every current
@@ -112,23 +115,23 @@ func markSecretsEstablished(cs *kohenv1alpha1.ConfigSync) {
 
 // secretSurfaces translates resolved secret references into wire surfaces
 // (SPEC §8.4). It is invoked only after the aggregate decision is AllReady, so
-// every backing Secret is known to exist; the backing Secret name is the
-// reference's SecretName (native: the Secret; ESO: the target Secret, which
-// shares the ExternalSecret name by default).
-func secretSurfaces(cs *kohenv1alpha1.ConfigSync) (files []wire.SecretFile, envs []wire.SecretEnv) {
+// every backing Secret is known to exist. backing maps each reference to the
+// Secret its resolver found, which for ESO is spec.target.name and may differ
+// from the ExternalSecret's own name.
+func secretSurfaces(cs *kohenv1alpha1.ConfigSync, backing map[string]string) (files []wire.SecretFile, envs []wire.SecretEnv) {
 	for i := range cs.Spec.SecretRefs {
 		ref := &cs.Spec.SecretRefs[i]
 		switch ref.Surface.As {
 		case kohenv1alpha1.SurfaceFile:
 			files = append(files, wire.SecretFile{
 				RefName:    ref.Name,
-				SecretName: ref.SecretName(),
+				SecretName: backing[ref.Name],
 				MountPath:  ref.Surface.MountPath,
 			})
 		case kohenv1alpha1.SurfaceEnv:
 			envs = append(envs, wire.SecretEnv{
 				EnvVar:     ref.Surface.EnvVar,
-				SecretName: ref.SecretName(),
+				SecretName: backing[ref.Name],
 				Key:        ref.Surface.Key,
 			})
 		}

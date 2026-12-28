@@ -26,11 +26,12 @@ type manifestOutcome struct {
 	ok       bool
 	terminal bool
 	err      error
+	// names of the applied objects, to keep when pruning.
+	applied []string
 }
 
 // applyManifests applies recognized secret manifests (ExternalSecrets) found in
-// the config tree as Kohen-owned objects, and prunes owned manifests that were
-// removed from git (SPEC §8.2, R8.8). Guard rails (R-AUTH.4/R-AUTH.5) reject
+// the config tree as Kohen-owned objects (SPEC §8.2, R8.8). Guard rails (R-AUTH.4/R-AUTH.5) reject
 // disallowed kinds, cross-namespace targets, and non-allow-listed secret
 // stores, failing closed. It sets the ManifestsApplied condition.
 func (r *ConfigSyncReconciler) applyManifests(ctx context.Context, cs *kohenv1alpha1.ConfigSync, dir string) manifestOutcome {
@@ -78,23 +79,24 @@ func (r *ConfigSyncReconciler) applyManifests(ctx context.Context, cs *kohenv1al
 		applied = append(applied, u.GetName())
 	}
 
-	// Prune owned ExternalSecrets that were removed from git.
-	for _, v := range externalSecretPruneVersions {
-		gvk := schema.GroupVersionKind{Group: manifest.ExternalSecretsGroup, Version: v, Kind: manifest.ExternalSecretKind + "List"}
-		if perr := r.Applier.PruneKind(ctx, cs, gvk, applied...); perr != nil {
-			setCondition(cs, kohenv1alpha1.ConditionManifestsApplied, metav1.ConditionFalse, kohenv1alpha1.ReasonManifestApplyFailed, r.redactMsg(perr.Error()))
-			r.event(cs, corev1.EventTypeWarning, kohenv1alpha1.ReasonManifestApplyFailed, perr.Error())
-			return manifestOutcome{ok: false, terminal: false, err: perr}
-		}
-	}
-
 	sort.Strings(applied)
 	msg := "no secret manifests to apply"
 	if len(applied) > 0 {
 		msg = fmt.Sprintf("applied %d secret manifest(s): %v", len(applied), applied)
 	}
 	setCondition(cs, kohenv1alpha1.ConditionManifestsApplied, metav1.ConditionTrue, kohenv1alpha1.ReasonSynced, msg)
-	return manifestOutcome{ok: true}
+	return manifestOutcome{ok: true, applied: applied}
+}
+
+// pruneExternalSecrets removes this sync's ExternalSecrets that are not in keep.
+func (r *ConfigSyncReconciler) pruneExternalSecrets(ctx context.Context, cs *kohenv1alpha1.ConfigSync, keep ...string) error {
+	for _, v := range externalSecretPruneVersions {
+		gvk := schema.GroupVersionKind{Group: manifest.ExternalSecretsGroup, Version: v, Kind: manifest.ExternalSecretKind + "List"}
+		if err := r.Applier.PruneKind(ctx, cs, gvk, keep...); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // storeAllowList returns the operator's secret-store allow-list (R-AUTH.4).
