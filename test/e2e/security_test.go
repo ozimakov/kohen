@@ -175,17 +175,7 @@ func TestU3RBACConformance(t *testing.T) {
 	time.Sleep(5 * time.Second)
 
 	// Force a reconcile and expect recovery.
-	got := &kohenv1alpha1.ConfigSync{}
-	if err := c.Get(ctx, key, got); err != nil {
-		t.Fatalf("get configsync: %v", err)
-	}
-	if got.Annotations == nil {
-		got.Annotations = map[string]string{}
-	}
-	got.Annotations[kohenv1alpha1.AnnotationSyncNow] = "rbac-restore"
-	if err := c.Update(ctx, got); err != nil {
-		t.Fatalf("force sync: %v", err)
-	}
+	forceSync(t, c, key)
 	configSyncReady(t, c, key, 120*time.Second)
 }
 

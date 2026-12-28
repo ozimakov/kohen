@@ -420,11 +420,12 @@ func TestU2ESOJourney(t *testing.T) {
 	if err := c.Get(ctx, client.ObjectKey{Namespace: ns, Name: fakeStore}, store); err != nil {
 		t.Fatalf("get SecretStore: %v", err)
 	}
+	previous := store.DeepCopy()
 	data := []any{map[string]any{"key": remoteKey, "value": rotated}}
 	if err := unstructured.SetNestedSlice(store.Object, data, "spec", "provider", "fake", "data"); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.Update(ctx, store); err != nil {
+	if err := c.Patch(ctx, store, client.MergeFrom(previous)); err != nil {
 		t.Fatalf("rotate SecretStore: %v", err)
 	}
 	eventually(t, 120*time.Second, "rollout after rotation in the store", func() error {
