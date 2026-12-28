@@ -8,8 +8,7 @@ Kohen follows [Semantic Versioning](https://semver.org/):
 - **MINOR** — backward-compatible features
 - **PATCH** — backward-compatible fixes
 
-The Helm chart `version` tracks chart packaging changes; `appVersion` tracks the
-operator image.
+The Helm chart `version` and `appVersion` equal the product version.
 
 ### Product SemVer vs API version
 
@@ -23,8 +22,13 @@ operator image.
 
 - CRD changes ship in the Helm chart `crds/` directory and the plain manifest
   bundles (`kohen.yaml` cluster-scope, `kohen-namespaced.yaml` namespaced).
-- **Compatible changes** (new optional fields, additional validation) apply with
-  `helm upgrade` or `kubectl apply`.
+- **Helm installs CRDs but never upgrades them**
+  ([Helm docs](https://helm.sh/docs/chart_best_practices/custom_resource_definitions/)).
+  Apply the new CRD yourself before `helm upgrade`, as shown below. An operator
+  running against an older CRD keeps working, but the API server drops fields
+  the old CRD does not know.
+- **Compatible changes** (new optional fields, additional validation) need no
+  further steps.
 - **Breaking changes** require a new API version (`v1beta1`, etc.) with a
   conversion webhook — not expected in v1.0.x.
 - Always review the [CHANGELOG](../CHANGELOG.md) / release notes before upgrading
@@ -36,21 +40,30 @@ Upgrades roll the operator Deployment when the image or config changes. Running
 `ConfigSync` resources continue to reconcile.
 
 ```bash
-helm upgrade kohen deploy/helm/kohen \
+VERSION=1.0.0
+CHART=oci://ghcr.io/ozimakov/kohen/charts/kohen
+
+# 1) CRDs
+helm show crds "$CHART" --version "$VERSION" | kubectl apply --server-side -f -
+
+# 2) Operator
+helm upgrade kohen "$CHART" --version "$VERSION" \
   --namespace kohen-system \
   --reuse-values \
   --wait
 ```
 
-To pin a specific image:
+If the first step reports a field manager conflict, the CRD was installed by
+Helm; add `--force-conflicts`.
 
-```bash
-helm upgrade kohen deploy/helm/kohen \
-  --namespace kohen-system \
-  --reuse-values \
-  --set image.tag=1.0.0 \
-  --wait
-```
+### From 1.0.0-rc.1
+
+- No workload restarts: Kohen recognizes the version stamps rc.1 wrote.
+- `sourceAllowList` prefixes must name a full host and whole path segments.
+  Replace entries such as `https://git.` or `https://github.com/acme/team-`; see
+  [Git source allow-list](./security.md#git-source-allow-list).
+- The operator does not start if its config has unknown keys. Compare your
+  `operatorConfig` with [`values.yaml`](../deploy/helm/kohen/values.yaml).
 
 **Verified behavior (A12):** after upgrade, existing syncs converge on new git
 commits without manual intervention. See `TestU3OperatorUpgrade` in
@@ -58,11 +71,12 @@ commits without manual intervention. See `TestU3OperatorUpgrade` in
 
 ## Plain manifest upgrade
 
-Re-apply the rendered bundle:
+Apply the bundle of the new release (CRDs included; use `kohen-namespaced.yaml`
+for namespaced scope):
 
 ```bash
-make manifests-bundle
-kubectl apply -f deploy/manifests/kohen.yaml
+kubectl apply --server-side --force-conflicts \
+  -f https://github.com/ozimakov/kohen/releases/download/v1.0.0/kohen.yaml
 kubectl -n kohen-system rollout status deploy/kohen
 ```
 
