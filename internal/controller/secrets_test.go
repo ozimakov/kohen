@@ -140,8 +140,8 @@ func TestSecretFirstResolutionBlocksStamping(t *testing.T) {
 	fake.SetReady("db-secret", "rv-1")
 	reconcileN(t, r, key, 2)
 	stamp := podTemplateStamp(t, env, "secapp")
-	if !strings.HasPrefix(stamp, "git:abcdefabcdef-sec:") {
-		t.Errorf("stamp = %q, want git:abcdefabcdef-sec:<hash>", stamp)
+	if !strings.HasPrefix(stamp, "git:abcdefabcdef-cfg:") || !strings.Contains(stamp, "-sec:") {
+		t.Errorf("stamp = %q, want git:abcdefabcdef-cfg:<hash>-sec:<hash>", stamp)
 	}
 	cs = getCS(t, env, key)
 	if condStatus(cs, kohenv1alpha1.ConditionSecretsReady) != metav1.ConditionTrue {
@@ -187,8 +187,8 @@ func TestSecretFileRotationNoVersionChange(t *testing.T) {
 	r := newReconcilerWithResolver(env, &fakeFetcher{dir: dir, commit: "aaaabbbbccccdddd"}, fake)
 	reconcileN(t, r, key, 2)
 	v1 := podTemplateStamp(t, env, "fileapp")
-	if v1 != "git:aaaabbbbcccc" {
-		t.Errorf("file-only version = %q, want git:aaaabbbbcccc (no -sec)", v1)
+	if want := versionOf("aaaabbbbccccdddd", map[string]string{"app.yaml": "a: b\n"}); v1 != want {
+		t.Errorf("file-only version = %q, want %q (no -sec)", v1, want)
 	}
 
 	// Rotate the file-surfaced secret ⇒ version unchanged.
@@ -517,7 +517,7 @@ func TestSecretSurfaceEndToEndNative(t *testing.T) {
 		t.Fatalf("SecretsReady should be True with a real resolvable secret: %+v", cs.Status.Conditions)
 	}
 	stamp := podTemplateStamp(t, env, "e2eapp")
-	if !strings.HasPrefix(stamp, "git:e2e0e2e0e2e0-sec:") {
+	if !strings.HasPrefix(stamp, "git:e2e0e2e0e2e0-cfg:") || !strings.Contains(stamp, "-sec:") {
 		t.Errorf("stamp = %q, want env-folded version", stamp)
 	}
 	d := getDeploy(t, env, "e2eapp")

@@ -6,6 +6,14 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- A commit that does not change the files under `spec.path` no longer restarts
+  the workload; changing `spec.path` or `spec.source.ref` at the same commit now
+  does when the content differs. The config version is
+  `git:<commit>-cfg:<content-hash>[-sec:<hash>]`; stamps written by 1.0.0-rc.1
+  are recognized, so upgrading restarts nothing
+
 ### Changed
 
 - Project site deploy: publish `site/` from **`main`** via GitHub Actions Pages

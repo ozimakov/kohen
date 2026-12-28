@@ -30,7 +30,7 @@
         A <strong>Kubernetes-native</strong> operator for apps that consume domain-specific config from a
         <strong>dedicated git repository</strong> — separate from the deployment repo.
         Kohen renders a ConfigMap, mounts it with standard volume mechanics, wires Secrets the same way,
-        and rolls the workload when the version changes.
+        and rolls the workload when its own config changes.
       </p>
     </header>
 
@@ -41,6 +41,10 @@
         APIs Kubernetes already understands: <code>ConfigMap</code>, <code>Secret</code>, volume mounts,
         Server-Side Apply, and rolling updates. Workloads consume the result exactly like hand-authored
         config — no agent sidecar and no private volume protocol.
+      </p>
+      <p class="section-note">
+        Commits elsewhere in the repository restart nothing, so one config repo can hold every service and
+        environment.
       </p>
       <p class="section-note">
         Composes with External Secrets Operator and GitOps (Argo CD / Flux); it does not replace them.

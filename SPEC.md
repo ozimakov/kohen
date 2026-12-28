@@ -266,8 +266,8 @@ such.
   resulting `Secret`.
 - **UC4 — Multi-environment.** dev/staging/prod selected by ref and/or path.
 - **UC5 — Version-matched rollout.** A merged commit (or env-surfaced secret
-  rotation) advances the config version and triggers exactly one rolling
-  update; an unchanged version triggers none.
+  rotation) that changes the workload's config advances the config version and
+  triggers exactly one rolling update; an unchanged version triggers none.
 - **UC6 — Rollback / pin.** Reverting the repo or setting `spec.source.ref` to
   a prior tag/commit restores the objects and rolls back.
 - **UC7 — Audit.** The applied config version and source commit are readable
@@ -284,9 +284,10 @@ such.
 - **Source commit:** the git commit SHA the ref resolved to (status field
   `sourceCommit`).
 - **Config version:** the rollout-trigger identity:
-  `git:<source-commit>` extended with `sec:<secret-version-hash>` **only when
-  env-surfaced secrets exist** (§9). Stamped on the workload and shown as
-  `configVersion` in status.
+  `git:<commit>-cfg:<content-hash>`, extended with `-sec:<secret-version-hash>`
+  **only when env-surfaced secrets exist** (§9). `cfg` and `sec` identify what
+  the workload consumes; `git` is the commit that introduced it. Stamped on the
+  workload and shown as `configVersion` in status.
 - **Version stamp:** annotation `kohen.dev/config-sha` (fixed name, not
   configurable in v1) on the target workload's pod-template metadata — or on
   the workload object's metadata when `rollout: none` (R-VERSION).
@@ -577,11 +578,14 @@ the v1 fail-closed contract (R8.9).
   §1.3).
 - **R-CONS.** The operator resolves the ref to a **single commit** per
   reconcile and produces all objects from it. The **config version** is the
-  string `git:<short-sourceCommit>`, extended to
-  `git:<short-sourceCommit>-sec:<hash of env-surfaced secret version tokens>`
-  when any secret is env-surfaced (normative format; `-` joins the
-  components). File-surfaced secret rotation does **not** change the config
-  version (R8.5) — kubelet delivers it in place.
+  string `git:<short-commit>-cfg:<hash of rendered keys and contents>`, extended
+  with `-sec:<hash of env-surfaced secret version tokens>` when any secret is
+  env-surfaced (normative format; `-` joins the components). File-surfaced
+  secret rotation does **not** change the config version (R8.5) — kubelet
+  delivers it in place. A commit that leaves the sync's rendered content
+  unchanged does **not** advance the version: the stamp keeps the commit that
+  introduced the running config, so one config repo can serve many workloads and
+  environments without restarting them all on every commit.
 - **R-VERSION.** The authoritative record of "which config version this
   workload runs" is the stamp `kohen.dev/config-sha`: on the **pod-template**
   metadata when `rollout: auto`, or on the **workload object's** metadata when
@@ -596,7 +600,10 @@ the v1 fail-closed contract (R8.9).
     version to the location R-VERSION prescribes for the sync's `rollout`
     mode, via §6.2 merge semantics.
   - **.2 (match).** Trigger a rollout **only** on desired ≠ stamped; on match,
-    make no write (no spurious rollouts).
+    make no write (no spurious rollouts). Two versions match when their `cfg`
+    and `sec` components are equal; a stamp without a `cfg` component (written
+    by 1.0.0-rc.1) matches on `git` and `sec` instead, so an operator upgrade
+    restarts nothing.
   - **.3 (trigger).** Only the annotation update triggers the rollout; the
     built-in controller executes it with the workload's own strategy. Kohen
     MUST NOT delete pods.
@@ -712,8 +719,8 @@ spec:
 status:
   observedGeneration: 3                  # last reconciled .metadata.generation
   sourceCommit: 9f1c2ab34…               # plain git SHA (correlate with git log)
-  configVersion: git:9f1c2ab-sec:71aa02  # rollout-trigger identity (stamped value)
-  workloadVersion: git:9f1c2ab-sec:71aa02
+  configVersion: git:9f1c2ab34d5e-cfg:c0de4ac01d17-sec:71aa02b3c4d5  # stamped value
+  workloadVersion: git:9f1c2ab34d5e-cfg:c0de4ac01d17-sec:71aa02b3c4d5
   rolloutInProgress: false
   secretRefs:                            # resolution state only — never values
     - { name: db-password, resolved: true,  backend: externalSecret, established: true }
@@ -881,7 +888,7 @@ v1 ships no CLI (N7). Documented `kubectl` recipes cover:
   cluster.
 - **A2** A commit updates the `ConfigMap`; a mounted-volume consumer observes
   the new content (non-`subPath`).
-- **A3** A commit advances the config version, triggering **exactly one**
+- **A3** A commit that changes the synced content advances the config version, triggering **exactly one**
   rolling update; a reconcile with an unchanged version performs **no**
   workload write; `sourceCommit` and the stamp are readable (UC7).
 - **A4** A secret backed by a git-committed `ExternalSecret` is applied,

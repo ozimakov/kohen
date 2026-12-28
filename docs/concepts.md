@@ -14,7 +14,7 @@ Server-Side Apply) rather than sidecars or a private volume protocol. For when
 | --- | --- |
 | **Config repo** | A git repository holding environment-specific config files |
 | **ConfigSync** | The CRD that binds `repo@ref:path` → workload |
-| **Source commit** | The resolved git SHA (`status.sourceCommit`) |
+| **Source commit** | The commit the ref currently resolves to (`status.sourceCommit`) |
 | **Config version** | Rollout identity stamped as `kohen.dev/config-sha` |
 | **Secret reference** | A pointer in `spec.secretRefs` — never a value |
 
@@ -31,7 +31,12 @@ Server-Side Apply) rather than sidecars or a private volume protocol. For when
 ## Consistency model
 
 - One resolved commit per reconcile cycle
-- Config version = `git:<short-sha>` plus `-sec:<hash>` when env-surfaced secrets exist
+- Config version = `git:<commit>-cfg:<content-hash>`, plus `-sec:<hash>` when
+  env-surfaced secrets exist. `git` is the commit that introduced the running
+  config
+- A commit that does not change the files under `spec.path` moves
+  `status.sourceCommit` but not the version, so it restarts nothing. One config
+  repo can hold every service and environment
 - File-surfaced secret rotation updates in place (no rollout); env rotation rolls once
 
 ## Namespace locality

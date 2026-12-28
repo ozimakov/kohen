@@ -144,7 +144,9 @@ kubectl -n checkout get configsync checkout-prod -o yaml
 Key status fields:
 
 - `status.sourceCommit` — resolved git commit SHA (correlates with `git log`).
-- `status.configVersion` — desired rollout-trigger identity (`git:<short-sha>`).
+- `status.configVersion` — desired rollout-trigger identity (`git:<commit>-cfg:<content-hash>`). It
+  advances only when the files under `spec.path` change; `sourceCommit` follows
+  the ref.
 - `status.workloadVersion` — version currently stamped on the workload.
 - `status.conditions` — `Fetched`, `Rendered`, `WorkloadWired`,
   `RolloutComplete`, and the overall `Ready`.

@@ -24,6 +24,7 @@ import (
 	"github.com/ozimakov/kohen/internal/git"
 	"github.com/ozimakov/kohen/internal/redact"
 	"github.com/ozimakov/kohen/internal/render"
+	"github.com/ozimakov/kohen/internal/rollout"
 	"github.com/ozimakov/kohen/internal/testenv"
 	"github.com/ozimakov/kohen/internal/wire"
 	"github.com/ozimakov/kohen/test/leakcheck"
@@ -126,6 +127,11 @@ func getCS(t *testing.T, env *testenv.Env, key client.ObjectKey) *kohenv1alpha1.
 	return cs
 }
 
+// versionOf is the config version for text-only config without env secrets.
+func versionOf(commit string, data map[string]string) string {
+	return rollout.Version(commit, rollout.ContentHash(data, nil), nil)
+}
+
 func condStatus(cs *kohenv1alpha1.ConfigSync, condType string) metav1.ConditionStatus {
 	c := meta.FindStatusCondition(cs.Status.Conditions, condType)
 	if c == nil {
@@ -166,7 +172,7 @@ func TestPipelineHappyPathAuto(t *testing.T) {
 	if len(d.Spec.Template.Spec.Volumes) != 1 || d.Spec.Template.Spec.Containers[0].VolumeMounts[0].MountPath != "/etc/kohen/config" {
 		t.Errorf("workload not wired: %+v", d.Spec.Template.Spec)
 	}
-	wantVersion := "git:abcdef123456"
+	wantVersion := versionOf("abcdef1234567890", map[string]string{"app.yaml": "key: value\n", "db__settings.conf": "x=1\n"})
 	if got := d.Spec.Template.Annotations[kohenv1alpha1.AnnotationConfigSHA]; got != wantVersion {
 		t.Errorf("pod template stamp = %q, want %q", got, wantVersion)
 	}
@@ -226,7 +232,7 @@ func TestPipelineRolloutNoneStampsObject(t *testing.T) {
 	if err := env.Client.Get(ctx, client.ObjectKey{Name: "napp", Namespace: "default"}, d); err != nil {
 		t.Fatal(err)
 	}
-	want := "git:001122334455"
+	want := versionOf("0011223344556677", map[string]string{"app.yaml": "a: b\n"})
 	if d.Annotations[kohenv1alpha1.AnnotationConfigSHA] != want {
 		t.Errorf("object stamp = %q, want %q", d.Annotations[kohenv1alpha1.AnnotationConfigSHA], want)
 	}
@@ -736,6 +742,59 @@ func TestPipelineSkipsWireWhenStampMatches(t *testing.T) {
 	}
 	if d.ResourceVersion != rvBefore {
 		t.Errorf("resourceVersion changed on stamp-match reconcile: %s → %s", rvBefore, d.ResourceVersion)
+	}
+}
+
+// TestUnrelatedCommitDoesNotRoll: a commit elsewhere in a shared config repo
+// moves sourceCommit but leaves the workload alone; one that changes this sync's
+// content rolls it (R-CONS, R-ROLLOUT.2).
+func TestUnrelatedCommitDoesNotRoll(t *testing.T) {
+	for _, mode := range []kohenv1alpha1.RolloutMode{kohenv1alpha1.RolloutAuto, kohenv1alpha1.RolloutNone} {
+		t.Run(string(mode), func(t *testing.T) {
+			env := testenv.Start(t)
+			makeDeployment(t, env, "app")
+			key := client.ObjectKeyFromObject(makeConfigSync(t, env, "sync", "app", mode))
+			f := &fakeFetcher{dir: fixtureDir(t, map[string]string{"app.yaml": "a: 1\n"}), commit: "aaaaaaaaaaaa1111"}
+			r := newReconciler(env, f)
+			reconcileN(t, r, key, 2)
+			before := getDeploy(t, env, "app")
+
+			f.commit = "bbbbbbbbbbbb2222"
+			reconcileN(t, r, key, 1)
+			if after := getDeploy(t, env, "app"); after.ResourceVersion != before.ResourceVersion {
+				t.Errorf("workload was written for a commit that did not change its config")
+			}
+			want := versionOf("aaaaaaaaaaaa1111", map[string]string{"app.yaml": "a: 1\n"})
+			cs := getCS(t, env, key)
+			if cs.Status.SourceCommit != "bbbbbbbbbbbb2222" || cs.Status.ConfigVersion != want || cs.Status.WorkloadVersion != want {
+				t.Errorf("status = %q %q %q", cs.Status.SourceCommit, cs.Status.ConfigVersion, cs.Status.WorkloadVersion)
+			}
+
+			f.commit, f.dir = "cccccccccccc3333", fixtureDir(t, map[string]string{"app.yaml": "a: 2\n"})
+			reconcileN(t, r, key, 1)
+			want = versionOf("cccccccccccc3333", map[string]string{"app.yaml": "a: 2\n"})
+			if got := getCS(t, env, key).Status.WorkloadVersion; got != want {
+				t.Errorf("workloadVersion = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+// TestContentChangeAtSameCommitRolls: pointing spec.path at another directory of
+// the same commit changes what the workload consumes, so it must roll.
+func TestContentChangeAtSameCommitRolls(t *testing.T) {
+	env := testenv.Start(t)
+	makeDeployment(t, env, "app")
+	key := client.ObjectKeyFromObject(makeConfigSync(t, env, "sync", "app", kohenv1alpha1.RolloutAuto))
+	f := &fakeFetcher{dir: fixtureDir(t, map[string]string{"app.yaml": "env: dev\n"}), commit: "aaaaaaaaaaaa1111"}
+	r := newReconciler(env, f)
+	reconcileN(t, r, key, 2)
+	before := podTemplateStamp(t, env, "app")
+
+	f.dir = fixtureDir(t, map[string]string{"app.yaml": "env: prod\n"})
+	reconcileN(t, r, key, 1)
+	if after := podTemplateStamp(t, env, "app"); after == before {
+		t.Errorf("stamp unchanged (%q) after the content changed", after)
 	}
 }
 

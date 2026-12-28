@@ -320,7 +320,7 @@ func TestESOJourneyFirstResolutionThenReady(t *testing.T) {
 		t.Fatalf("SecretsReady should be True after ESO Ready: %+v", cs.Status.Conditions)
 	}
 	stamp := podTemplateStamp(t, env, "esoapp")
-	if !strings.HasPrefix(stamp, "git:f0f0f0f0f0f0-sec:") {
+	if !strings.HasPrefix(stamp, "git:f0f0f0f0f0f0-cfg:") || !strings.Contains(stamp, "-sec:") {
 		t.Errorf("stamp = %q, want env-folded version after ESO resolution", stamp)
 	}
 	// The env surface wires the ESO target Secret; no value leaks.

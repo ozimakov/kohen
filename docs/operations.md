@@ -23,8 +23,8 @@ Key status fields:
 | Field | Meaning |
 | --- | --- |
 | `status.observedGeneration` | Last reconciled `.metadata.generation` |
-| `status.sourceCommit` | Plain git SHA |
-| `status.configVersion` | Desired rollout identity |
+| `status.sourceCommit` | Commit the ref currently resolves to |
+| `status.configVersion` | Desired rollout identity: `git:<commit>-cfg:<content-hash>[-sec:<hash>]`, where `git` is the commit that last changed this config |
 | `status.workloadVersion` | Stamped version on the workload |
 | `status.rolloutInProgress` | Rolling update in flight |
 | `status.secretRefs[].established` | Sticky: reference was resolved as part of a wired version (fail-safe eligibility) |

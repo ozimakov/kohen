@@ -197,7 +197,7 @@ spec:
 
 | Mode | Behavior on a config change |
 | --- | --- |
-| `auto` (default) | Updates the `ConfigMap`, stamps `kohen.dev/config-sha` on the **pod template**, and triggers **exactly one** rolling update. A no-op reconcile causes no rollout. Requires a rolling strategy — `OnDelete` StatefulSets / `Recreate` Deployments surface `UnsupportedStrategy`. |
+| `auto` (default) | Updates the `ConfigMap`, stamps `kohen.dev/config-sha` on the **pod template**, and triggers **exactly one** rolling update. Commits that do not change files under `spec.path` cause no rollout, so many workloads and environments can share one config repo. Requires a rolling strategy — `OnDelete` StatefulSets / `Recreate` Deployments surface `UnsupportedStrategy`. |
 | `none` | Updates the `ConfigMap` (mounted files update in place) and records the version on the **workload object** annotation, with **no rollout**. Use for apps that reload config without restarting. |
 
 ### Private repository authentication
