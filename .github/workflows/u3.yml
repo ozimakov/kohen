@@ -167,7 +167,9 @@ jobs:
   uninstall:
     name: A12 uninstall
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
+    env:
+      KOHEN_UPGRADE_FROM: 1.0.0-rc.1
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -193,15 +195,21 @@ jobs:
           kind load docker-image "$IMG" --name kohen-uninstall
           kind load docker-image "$GITSERVER_IMG" --name kohen-uninstall
 
-      - name: Install Kohen
+      # The latest published release; bump it after each one.
+      - name: Install the previous release
         run: |
-          helm install kohen deploy/helm/kohen \
+          helm install kohen oci://ghcr.io/ozimakov/kohen/charts/kohen \
+            --version "$KOHEN_UPGRADE_FROM" \
             --namespace kohen-system --create-namespace \
-            --set image.repository=kohen \
-            --set image.tag=e2e \
-            --set image.pullPolicy=Never \
             --set operatorConfig.allowInsecureGitTLS=true \
             --wait --timeout 4m
+
+      - name: A12 upgrade from the previous release
+        env:
+          GITSERVER_IMAGE: ${{ env.GITSERVER_IMG }}
+          KOHEN_IMAGE: ${{ env.IMG }}
+        run: |
+          go test -tags e2e -count=1 -timeout 15m -v -run '^TestU3UpgradeFromRelease$' ./test/e2e/...
 
       - name: A12 uninstall journey
         env:
