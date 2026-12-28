@@ -27,6 +27,17 @@ adheres to [Semantic Versioning](https://semver.org/).
 - The one-`ConfigSync`-per-workload check no longer passes when it cannot list
   ConfigSyncs, and `ProgressDeadlineExceeded` is counted once per stuck rollout
 
+- One slow or unresponsive repository no longer blocks every other sync: up to
+  `maxConcurrentReconciles` (5) run at once and a fetch ends after `gitTimeout`
+  (2m), for SSH too
+- Failing syncs keep their retry backoff (1s to 5 min) instead of retrying at once
+  when the error text changes
+- The operator no longer keeps every ConfigMap, Deployment and StatefulSet of the
+  cluster in memory
+- A StatefulSet with a rolling-update `partition` reaches `RolloutComplete`
+- `sync.interval` below 5s is treated as 5s
+- Checkouts left behind by a crashed container are removed at startup
+
 ### Security
 
 - `sourceAllowList` URL prefixes match the exact host and whole path segments.

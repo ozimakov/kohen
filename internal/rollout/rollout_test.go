@@ -188,6 +188,16 @@ func TestStatefulSetProgress(t *testing.T) {
 	if p := rollout.StatefulSetProgress(complete); !p.Complete {
 		t.Errorf("expected complete, got %+v", p)
 	}
+	partitioned := complete.DeepCopy()
+	partitioned.Spec.UpdateStrategy.RollingUpdate = &appsv1.RollingUpdateStatefulSetStrategy{Partition: ptr[int32](1)}
+	partitioned.Status.UpdatedReplicas, partitioned.Status.CurrentRevision = 1, "r1"
+	if p := rollout.StatefulSetProgress(partitioned); !p.Complete || !p.Partial {
+		t.Errorf("expected a complete partitioned rollout, got %+v", p)
+	}
+	partitioned.Status.UpdatedReplicas = 0
+	if p := rollout.StatefulSetProgress(partitioned); p.Complete {
+		t.Errorf("expected rolling out, got %+v", p)
+	}
 	mid := &appsv1.StatefulSet{
 		ObjectMeta: metav1.ObjectMeta{Generation: 2},
 		Spec:       appsv1.StatefulSetSpec{Replicas: ptr[int32](2)},

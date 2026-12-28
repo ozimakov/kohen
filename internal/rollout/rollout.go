@@ -153,8 +153,11 @@ func DeploymentSupported(d *appsv1.Deployment) (bool, string) {
 // Progress describes rollout state, with a reason aligned to §11.4.
 type Progress struct {
 	Complete bool
-	Reason   string
-	Message  string
+	// Partial marks a rollout that is complete as far as it goes while some pods
+	// deliberately stay on the previous version (StatefulSet partition).
+	Partial bool
+	Reason  string
+	Message string
 }
 
 func rollingOut(msg string) Progress {
@@ -190,7 +193,8 @@ func DeploymentProgress(d *appsv1.Deployment) Progress {
 	return Progress{Complete: true, Reason: kohenv1alpha1.ReasonSynced, Message: "rollout complete"}
 }
 
-// StatefulSetProgress evaluates a StatefulSet's rollout.
+// StatefulSetProgress evaluates a StatefulSet's rollout, mirroring `kubectl
+// rollout status` semantics, partitioned rolling updates included.
 func StatefulSetProgress(s *appsv1.StatefulSet) Progress {
 	desired := int32(1)
 	if s.Spec.Replicas != nil {
@@ -199,11 +203,19 @@ func StatefulSetProgress(s *appsv1.StatefulSet) Progress {
 	if s.Status.ObservedGeneration < s.Generation {
 		return rollingOut("waiting for the statefulset controller to observe the updated generation")
 	}
-	if s.Status.UpdatedReplicas < desired {
-		return rollingOut(fmt.Sprintf("%d of %d replicas updated", s.Status.UpdatedReplicas, desired))
+	updating := desired
+	if ru := s.Spec.UpdateStrategy.RollingUpdate; ru != nil && ru.Partition != nil {
+		updating = max(desired-*ru.Partition, 0)
+	}
+	if s.Status.UpdatedReplicas < updating {
+		return rollingOut(fmt.Sprintf("%d of %d replicas updated", s.Status.UpdatedReplicas, updating))
 	}
 	if s.Status.ReadyReplicas < desired {
 		return rollingOut(fmt.Sprintf("%d of %d replicas ready", s.Status.ReadyReplicas, desired))
+	}
+	if updating < desired {
+		return Progress{Complete: true, Partial: true, Reason: kohenv1alpha1.ReasonSynced,
+			Message: fmt.Sprintf("partitioned rollout complete: %d of %d replicas updated", updating, desired)}
 	}
 	if s.Status.UpdateRevision != "" && s.Status.CurrentRevision != s.Status.UpdateRevision {
 		return rollingOut("waiting for the updated revision to become current")

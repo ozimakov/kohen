@@ -92,7 +92,7 @@ type Wiring struct {
 
 // SyncSpec configures reconcile timing.
 type SyncSpec struct {
-	// Interval between polling reconciles.
+	// Interval between polling reconciles. Values below 5s are treated as 5s.
 	// +kubebuilder:default="30s"
 	// +optional
 	Interval metav1.Duration `json:"interval,omitempty"`
@@ -352,6 +352,10 @@ func init() {
 // DefaultSyncInterval is the reconcile poll interval when unset (SPEC §11.2).
 const DefaultSyncInterval = 30 * time.Second
 
+// MinSyncInterval is the shortest effective poll interval, so that one sync
+// cannot flood a git host.
+const MinSyncInterval = 5 * time.Second
+
 // ConfigMapName returns the effective target ConfigMap name, applying the
 // default of "<workloadRef.name>-config" (SPEC §11.2).
 func (s *ConfigSyncSpec) ConfigMapName() string {
@@ -368,5 +372,5 @@ func (s *ConfigSyncSpec) SyncInterval() time.Duration {
 	if s.Sync.Interval.Duration <= 0 {
 		return DefaultSyncInterval
 	}
-	return s.Sync.Interval.Duration
+	return max(s.Sync.Interval.Duration, MinSyncInterval)
 }

@@ -154,7 +154,7 @@ Every feature currently shipped.
 | `wiring.container` | string | first container | Container to wire the volume/mount into. |
 | `wiring.mountPath` | string | `/etc/kohen/config` | Mount path for the config volume. Never uses `subPath` (so live updates work). |
 | `rollout` | `auto` \| `none` | `auto` | See [rollout modes](#rollout-modes). |
-| `sync.interval` | duration | `30s` | Polling interval between reconciles. |
+| `sync.interval` | duration | `30s` | Polling interval between reconciles; 5s at least. |
 | `secretRefs[]` | list (max 32) | — | Secrets the config references, surfaced as files or env vars. See [secret references](#secret-references). |
 | `secretRefs[].name` | DNS-1123 ≤50 | — | Stable reference name (status/events key). |
 | `secretRefs[].surface.rolloutOnRotate` | bool | `true` | When `surface.as=env`, whether secret rotation advances the config version and rolls the workload. Ignored for `as: file` (kubelet delivers in place). |
@@ -233,6 +233,8 @@ Install-time values (see [`deploy/helm/kohen/values.yaml`](./deploy/helm/kohen/v
 | `operatorConfig.secretStoreAllowList` | `[]` (no restriction) | Names of secret stores an applied `ExternalSecret` may reference (`R-AUTH.4`). Recommended in production. See the [secret guide](./docs/secrets.md#7-guard-rails-operatorplatform-team). |
 | `operatorConfig.maxDegradedDuration` | `15m` | How long to serve last-good before surfacing `MaxDegradedExceeded`. |
 | `operatorConfig.allowInsecureGitTLS` | `false` | Permit per-source `insecure-skip-tls-verify` / `insecure-ignore-host-key`. Keep `false` in production. |
+| `operatorConfig.maxConcurrentReconciles` | `5` | `ConfigSync`s processed at once. |
+| `operatorConfig.gitTimeout` | `2m` | Limit for a single git fetch. |
 | `metrics.service.enabled` / `.port` | `true` / `8080` | Prometheus metrics endpoint. |
 | `resources`, `podSecurityContext`, `securityContext` | hardened | Non-root, read-only rootfs, dropped caps, seccomp `RuntimeDefault`. |
 

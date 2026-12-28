@@ -27,6 +27,10 @@ func TestSyncIntervalDefault(t *testing.T) {
 	if got := s.SyncInterval(); got != 5*time.Minute {
 		t.Fatalf("SyncInterval() = %v, want 5m", got)
 	}
+	s.Sync.Interval.Duration = time.Millisecond
+	if got := s.SyncInterval(); got != MinSyncInterval {
+		t.Fatalf("SyncInterval() = %v, want the %v minimum", got, MinSyncInterval)
+	}
 }
 
 func TestShouldRolloutOnRotate(t *testing.T) {

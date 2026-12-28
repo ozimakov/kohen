@@ -230,7 +230,8 @@ spec:
                 properties:
                   interval:
                     default: 30s
-                    description: Interval between polling reconciles.
+                    description: Interval between polling reconciles. Values below
+                      5s are treated as 5s.
                     type: string
                 type: object
               wiring:

@@ -33,6 +33,8 @@ type guardedDialer struct {
 	// isProxy exempts the operator's own egress proxy, which may well listen on
 	// loopback. May be nil.
 	isProxy func(addr string) bool
+	// deadline, when set, bounds the whole life of the connection.
+	deadline time.Time
 }
 
 func (d guardedDialer) Dial(network, addr string) (net.Conn, error) {
@@ -54,7 +56,15 @@ func (d guardedDialer) DialContext(ctx context.Context, network, addr string) (n
 			return nil
 		}
 	}
-	return nd.DialContext(ctx, network, addr)
+	conn, err := nd.DialContext(ctx, network, addr)
+	if err != nil || d.deadline.IsZero() {
+		return conn, err
+	}
+	if err := conn.SetDeadline(d.deadline); err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	return conn, nil
 }
 
 // proxyAddr is the host:port that a proxy URL is dialed at.
@@ -108,7 +118,6 @@ func newHTTPClient() *http.Client {
 		}.DialContext(ctx, network, addr)
 	}
 	return &http.Client{
-		Timeout: 5 * time.Minute,
 		// go-git requires an *http.Transport so it can apply per-fetch TLS
 		// options (e.g. InsecureSkipTLS); a nil transport is rejected.
 		Transport: tr,
@@ -158,8 +167,9 @@ const sshDialerScheme = "kohen-guarded"
 
 const sshAllowLoopback = "loopback"
 
-// proxyOptions returns the go-git proxy setting for a source.
-func (c *Client) proxyOptions(kind transportKind) transport.ProxyOptions {
+// proxyOptions returns the go-git proxy setting for a source. The deadline of
+// ctx travels with it, because go-git does not apply ctx to SSH connections.
+func (c *Client) proxyOptions(ctx context.Context, kind transportKind) transport.ProxyOptions {
 	if kind != transportSSH {
 		return transport.ProxyOptions{}
 	}
@@ -167,12 +177,23 @@ func (c *Client) proxyOptions(kind transportKind) transport.ProxyOptions {
 	if c.allowLoopback {
 		mode = sshAllowLoopback
 	}
-	return transport.ProxyOptions{URL: sshDialerScheme + "://" + mode}
+	u := sshDialerScheme + "://" + mode
+	if deadline, ok := ctx.Deadline(); ok {
+		u += "?deadline=" + strconv.FormatInt(deadline.UnixNano(), 10)
+	}
+	return transport.ProxyOptions{URL: u}
 }
 
 // newSSHDialer builds the SSH dialer, still honoring ALL_PROXY / NO_PROXY.
 func newSSHDialer(u *url.URL, _ proxy.Dialer) (proxy.Dialer, error) {
 	d := guardedDialer{allowLoopback: u.Host == sshAllowLoopback}
+	if v := u.Query().Get("deadline"); v != "" {
+		ns, err := strconv.ParseInt(v, 10, 64)
+		if err != nil {
+			return nil, err
+		}
+		d.deadline = time.Unix(0, ns)
+	}
 	for _, name := range []string{"ALL_PROXY", "all_proxy"} {
 		if env, err := url.Parse(os.Getenv(name)); err == nil && env.Host != "" {
 			addr := proxyAddr(env)

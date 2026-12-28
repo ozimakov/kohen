@@ -17,6 +17,13 @@ import (
 // fail-safe ceiling.
 const DefaultMaxDegradedDuration = 15 * time.Minute
 
+const (
+	// DefaultMaxConcurrentReconciles is how many ConfigSyncs are processed at once.
+	DefaultMaxConcurrentReconciles = 5
+	// DefaultGitTimeout bounds a single git fetch.
+	DefaultGitTimeout = 2 * time.Minute
+)
+
 // Config is the operator-scoped configuration.
 type Config struct {
 	// SourceAllowList restricts git source hosts/prefixes (SPEC R-AUTH.3). Empty
@@ -34,13 +41,20 @@ type Config struct {
 	// AllowInsecureGitTLS permits skipping TLS verification for git (test/dev
 	// only, off by default; SPEC R-AUTH.7).
 	AllowInsecureGitTLS bool `json:"allowInsecureGitTLS,omitempty"`
+
+	// MaxConcurrentReconciles is how many ConfigSyncs are processed at once, so
+	// that a slow repository holds up only its own syncs (SPEC T10).
+	MaxConcurrentReconciles int `json:"maxConcurrentReconciles,omitempty"`
+
+	// GitTimeout bounds a single git fetch, from DNS lookup to checkout.
+	GitTimeout metav1.Duration `json:"gitTimeout,omitempty"`
 }
 
 // Default returns a Config with documented defaults applied.
 func Default() *Config {
-	return &Config{
-		MaxDegradedDuration: metav1.Duration{Duration: DefaultMaxDegradedDuration},
-	}
+	c := &Config{}
+	c.applyDefaults()
+	return c
 }
 
 // Load reads a YAML/JSON config file and applies defaults. An empty path returns
@@ -66,14 +80,25 @@ func Load(path string) (*Config, error) {
 }
 
 func (c *Config) applyDefaults() {
-	if c.MaxDegradedDuration.Duration <= 0 {
-		c.MaxDegradedDuration = metav1.Duration{Duration: DefaultMaxDegradedDuration}
+	if c.MaxDegradedDuration.Duration == 0 {
+		c.MaxDegradedDuration.Duration = DefaultMaxDegradedDuration
+	}
+	if c.MaxConcurrentReconciles == 0 {
+		c.MaxConcurrentReconciles = DefaultMaxConcurrentReconciles
+	}
+	if c.GitTimeout.Duration == 0 {
+		c.GitTimeout.Duration = DefaultGitTimeout
 	}
 }
 
 func (c *Config) validate() error {
-	if c.MaxDegradedDuration.Duration <= 0 {
+	switch {
+	case c.MaxDegradedDuration.Duration < 0:
 		return fmt.Errorf("maxDegradedDuration must be positive")
+	case c.MaxConcurrentReconciles < 0:
+		return fmt.Errorf("maxConcurrentReconciles must be positive")
+	case c.GitTimeout.Duration < 0:
+		return fmt.Errorf("gitTimeout must be positive")
 	}
 	return nil
 }

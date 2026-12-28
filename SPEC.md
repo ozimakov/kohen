@@ -671,8 +671,8 @@ the v1 fail-closed contract (R8.9).
 | SSA conflict with another manager | Re-apply own fields only (R-WIRE.4); documented ignore rules (R-WIRE.5) prevent flapping. |
 | Operator down | Objects and stamps persist; no new versions; graceful recovery. |
 
-- **R10.1** Retries use bounded exponential backoff (controller-runtime rate
-  limiter; additional jitter tuning is post-1.0).
+- **R10.1** Retries use bounded exponential backoff: 1s, doubling up to 5 min per
+  `ConfigSync`. A git fetch is bounded by `operatorConfig.gitTimeout`.
 - **R10.2** Every failure state above maps to a **named condition reason**
   (§11.4) and a metric — not only logs. (Exception: "operator down" cannot set
   conditions by definition; it is observable via the health endpoints and the
@@ -747,7 +747,7 @@ chars. The CRD shortName is `cs` (category `kohen`).
 | `wiring.container` | first container of the pod spec |
 | `wiring.mountPath` | `/etc/kohen/config` |
 | `rollout` | `auto` |
-| `sync.interval` | `30s` |
+| `sync.interval` | `30s` (minimum 5s) |
 | Version-stamp annotation | `kohen.dev/config-sha` (fixed, not configurable) |
 | `surface.rolloutOnRotate` | `true` |
 
@@ -813,7 +813,10 @@ troubleshooting table: *symptom → condition/reason → action*.
 - **T8** Git/backend outages: keep last-good, degrade, never crash workloads.
 - **T9** Determinism: same inputs ⇒ byte-identical objects and stable version.
 - **T10** Efficient reconciliation at hundreds of syncs (work queues, shared
-  informers, rate limits, bounded fetch concurrency). Secret rotation detection
+  informers, rate limits, bounded fetch concurrency:
+  `operatorConfig.maxConcurrentReconciles`). One unresponsive repository MUST NOT
+  stall unrelated syncs. ConfigMaps and workloads are watched as metadata only and
+  read live. Secret rotation detection
   is poll-bounded in v1.0 (§6.1); watch-driven rotation is post-1.0.
 
 ---

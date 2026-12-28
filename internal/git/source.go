@@ -87,6 +87,25 @@ type Options struct {
 	// CacheMaxEntries bounds the number of cached worktrees; zero uses the
 	// default.
 	CacheMaxEntries int
+	// Timeout bounds a whole Fetch. Zero means no limit beyond the context's.
+	Timeout time.Duration
+}
+
+// checkoutPrefix names the temporary directories holding checkouts.
+const checkoutPrefix = "kohen-git-"
+
+// RemoveStaleCheckouts deletes checkouts left behind by an earlier process that
+// did not exit cleanly. Call it once, before the first Fetch.
+func RemoveStaleCheckouts() error {
+	dirs, err := filepath.Glob(filepath.Join(os.TempDir(), checkoutPrefix+"*"))
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, d := range dirs {
+		errs = append(errs, os.RemoveAll(d))
+	}
+	return errors.Join(errs...)
 }
 
 // Client is the default Source implementation.
@@ -97,6 +116,7 @@ type Client struct {
 	allowLoopback       bool
 	resolver            Resolver
 	cache               *fetchCache
+	timeout             time.Duration
 }
 
 // NewClient returns a Client configured with opts. It also installs the
@@ -110,6 +130,7 @@ func NewClient(opts Options) *Client {
 		allowLocalTransport: opts.AllowLocalTransport,
 		allowLoopback:       opts.AllowLoopback,
 		resolver:            opts.Resolver,
+		timeout:             opts.Timeout,
 	}
 	if opts.CacheTTL > 0 {
 		c.cache = newFetchCache(opts.CacheTTL, opts.CacheMaxEntries)
@@ -121,6 +142,22 @@ var _ Source = (*Client)(nil)
 
 // Fetch implements Source.
 func (c *Client) Fetch(ctx context.Context, ref Reference, cred *Credential) (*Result, error) {
+	if c.timeout <= 0 {
+		return c.fetch(ctx, ref, cred)
+	}
+	tctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+	deadline, _ := tctx.Deadline()
+	res, err := c.fetch(tctx, ref, cred)
+	// Compare clocks rather than tctx.Err(): a connection carrying the same
+	// deadline can fail a moment before the context reports it.
+	if err != nil && ctx.Err() == nil && !time.Now().Before(deadline) {
+		return nil, wrapError(ReasonFetchFailed, err, "git did not finish within %s", c.timeout)
+	}
+	return res, err
+}
+
+func (c *Client) fetch(ctx context.Context, ref Reference, cred *Credential) (*Result, error) {
 	ref = ref.withDefaults()
 	ctx = context.WithValue(ctx, clientKey{}, c)
 
@@ -194,7 +231,7 @@ func (c *Client) obtainWorktree(ctx context.Context, p parsedURL, auth transport
 		return entry.dir, entry.commit, func() error { c.cache.release(entry); return nil }, nil
 	}
 
-	dir, err := os.MkdirTemp("", "kohen-git-*")
+	dir, err := os.MkdirTemp("", checkoutPrefix+"*")
 	if err != nil {
 		return "", "", nil, wrapError(ReasonFetchFailed, err, "creating work directory")
 	}
@@ -225,7 +262,7 @@ func (c *Client) resolveRef(ctx context.Context, p parsedURL, auth transport.Aut
 		URLs: []string{p.raw},
 	})
 	refs, err := remote.ListContext(ctx, &gogit.ListOptions{
-		Auth: auth, InsecureSkipTLS: insecureTLS, ProxyOptions: c.proxyOptions(p.kind),
+		Auth: auth, InsecureSkipTLS: insecureTLS, ProxyOptions: c.proxyOptions(ctx, p.kind),
 	})
 	if err != nil {
 		return resolvedRef{}, classifyTransportError(err, "listing remote refs")
@@ -270,7 +307,7 @@ func (c *Client) checkout(ctx context.Context, dir string, p parsedURL, auth tra
 			URL:             p.raw,
 			Auth:            auth,
 			InsecureSkipTLS: insecureTLS,
-			ProxyOptions:    c.proxyOptions(p.kind),
+			ProxyOptions:    c.proxyOptions(ctx, p.kind),
 			Tags:            gogit.AllTags,
 		})
 		if err != nil {
@@ -296,7 +333,7 @@ func (c *Client) checkout(ctx context.Context, dir string, p parsedURL, auth tra
 		ReferenceName:   rr.name,
 		SingleBranch:    true,
 		InsecureSkipTLS: insecureTLS,
-		ProxyOptions:    c.proxyOptions(p.kind),
+		ProxyOptions:    c.proxyOptions(ctx, p.kind),
 	}
 	// Shallow fetch is an optimization that the local transport does not
 	// support; only enable it for real remotes.

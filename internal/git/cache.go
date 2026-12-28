@@ -70,7 +70,7 @@ func (fc *fetchCache) acquire(ctx context.Context, key string, clone func(dir st
 		return e, nil
 	}
 
-	dir, err := os.MkdirTemp("", "kohen-git-*")
+	dir, err := os.MkdirTemp("", checkoutPrefix+"*")
 	if err != nil {
 		fc.mu.Unlock()
 		return nil, wrapError(ReasonFetchFailed, err, "creating cache directory")

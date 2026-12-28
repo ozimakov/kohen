@@ -30,6 +30,10 @@ operatorConfig:
   secretStoreAllowList: []
   maxDegradedDuration: 15m
   allowInsecureGitTLS: false
+  # ConfigSyncs processed at once; a slow repository occupies one slot.
+  maxConcurrentReconciles: 5
+  # Limit for a single git fetch.
+  gitTimeout: 2m
 
 metrics:
   service:
