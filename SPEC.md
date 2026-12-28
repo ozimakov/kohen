@@ -396,8 +396,10 @@ engineered to coexist with GitOps:
   MUST remove exactly its owned fields (SSA apply of an empty owned set) and
   its version annotation, leaving the rest of the workload untouched.
 - **R-WIRE.7 (retarget).** When `spec.workloadRef` changes, Kohen MUST wire the
-  new target first and only then unwire the previous one
-  (`status.wiredWorkload`), unless another `ConfigSync` targets it by then.
+  new target first and only then unwire the previous one, unless another
+  `ConfigSync` targets it by then. Objects the previous workload mounts MUST NOT
+  be pruned before its pods are replaced (`status.wiredWorkloads`), except to
+  hand over a ConfigMap name that the other `ConfigSync` is waiting for.
 
 ### 6.3 Installation model
 
@@ -561,9 +563,9 @@ the v1 fail-closed contract (R8.9).
     when ready. Never tear down a healthy workload for a transient backend
     outage.
 - **R8.10 (secret version token — never values).** Rotation detection uses
-  metadata only: for `nativeSecret`, the `Secret`'s `resourceVersion` +
-  observed key set; for `externalSecret`, the `ExternalSecret`'s synced
-  revision/status (falling back to target `Secret` `resourceVersion`).
+  metadata only: the `resourceVersion` + observed key set of the `Secret`, which
+  for `externalSecret` is the target `Secret` (`status.syncedResourceVersion`
+  describes the `ExternalSecret`, not the synced data).
   Implementations MUST NOT hash or otherwise derive tokens from secret
   **values**.
 - **R8.11 (bounded degradation).** Fail-safe (R8.9) MUST NOT mask staleness
@@ -727,7 +729,7 @@ status:
   sourceCommit: 9f1c2ab34…               # plain git SHA (correlate with git log)
   configVersion: git:9f1c2ab34d5e-cfg:c0de4ac01d17-sec:71aa02b3c4d5  # stamped value
   workloadVersion: git:9f1c2ab34d5e-cfg:c0de4ac01d17-sec:71aa02b3c4d5
-  wiredWorkload: { kind: Deployment, name: checkout }  # carries Kohen's fields
+  wiredWorkloads: [{ kind: Deployment, name: checkout }]  # target + previous ones
   rolloutInProgress: false
   secretRefs:                            # resolution state only — never values
     - { name: db-password, resolved: true,  backend: externalSecret, established: true }
@@ -814,8 +816,8 @@ troubleshooting table: *symptom → condition/reason → action*.
 - **T9** Determinism: same inputs ⇒ byte-identical objects and stable version.
 - **T10** Efficient reconciliation at hundreds of syncs (work queues, shared
   informers, rate limits, bounded fetch concurrency:
-  `operatorConfig.maxConcurrentReconciles`). One unresponsive repository MUST NOT
-  stall unrelated syncs. ConfigMaps and workloads are watched as metadata only and
+  `operatorConfig.maxConcurrentReconciles`). One unresponsive git host MUST NOT
+  stall syncs from other hosts, nor one namespace those of others. ConfigMaps and workloads are watched as metadata only and
   read live. Secret rotation detection
   is poll-bounded in v1.0 (§6.1); watch-driven rotation is post-1.0.
 

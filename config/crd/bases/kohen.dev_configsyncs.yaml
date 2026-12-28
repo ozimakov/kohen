@@ -411,27 +411,33 @@ spec:
                   SourceCommit is the resolved git commit SHA (plain SHA, correlates with
                   git log).
                 type: string
-              wiredWorkload:
+              wiredWorkloads:
                 description: |-
-                  WiredWorkload is the workload Kohen last wired. When spec.workloadRef
-                  changes, Kohen's fields are removed from this workload once the new target
-                  is wired.
-                properties:
-                  kind:
-                    description: Kind of the workload. Only RollingUpdate-capable
-                      kinds are supported.
-                    enum:
-                    - Deployment
-                    - StatefulSet
-                    type: string
-                  name:
-                    description: Name of the workload.
-                    minLength: 1
-                    type: string
-                required:
-                - kind
-                - name
-                type: object
+                  WiredWorkloads are the workloads that use this sync's config: the target,
+                  and after a change of spec.workloadRef the previous ones until Kohen's
+                  fields are removed and their pods replaced. Until then nothing they may
+                  still mount is deleted.
+                items:
+                  description: WorkloadReference identifies the target workload in
+                    the ConfigSync namespace.
+                  properties:
+                    kind:
+                      description: Kind of the workload. Only RollingUpdate-capable
+                        kinds are supported.
+                      enum:
+                      - Deployment
+                      - StatefulSet
+                      type: string
+                    name:
+                      description: Name of the workload.
+                      minLength: 1
+                      type: string
+                  required:
+                  - kind
+                  - name
+                  type: object
+                type: array
+                x-kubernetes-list-type: atomic
               workloadVersion:
                 description: WorkloadVersion is the version currently stamped on the
                   workload.

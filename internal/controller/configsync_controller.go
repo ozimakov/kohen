@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"slices"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -68,6 +69,8 @@ type ConfigSyncReconciler struct {
 	// and ESO resolvers are registered in SetupWithManager; tests may inject a
 	// fake.
 	Resolvers map[secret.Backend]secret.Resolver
+
+	slots *fetchSlots
 }
 
 // +kubebuilder:rbac:groups=kohen.dev,resources=configsyncs,verbs=get;list;watch;create;update;patch;delete
@@ -134,6 +137,14 @@ func (r *ConfigSyncReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 // only for transient failures that should trigger controller-runtime backoff.
 func (r *ConfigSyncReconciler) sync(ctx context.Context, cs *kohenv1alpha1.ConfigSync) (ctrl.Result, error) {
 	log := logf.FromContext(ctx)
+	if r.Redactor != nil {
+		r.Redactor.Add(git.URLSecrets(cs.Spec.Source.URL)...)
+	}
+	releaseSlot, ok := r.slots.acquire(git.URLHost(cs.Spec.Source.URL), cs.Namespace)
+	if !ok {
+		return ctrl.Result{RequeueAfter: slotRetry()}, nil
+	}
+	defer releaseSlot()
 	cs.Status.ObservedGeneration = cs.Generation
 	steady := ctrl.Result{RequeueAfter: cs.Spec.SyncInterval()}
 
@@ -166,6 +177,7 @@ func (r *ConfigSyncReconciler) sync(ctx context.Context, cs *kohenv1alpha1.Confi
 		Ref:  cs.Spec.Source.Ref,
 		Path: cs.Spec.Path,
 	}, cred)
+	releaseSlot()
 	metrics.FetchDuration.Observe(time.Since(fetchStart).Seconds())
 	if err != nil {
 		reason := gitConditionReason(err)
@@ -271,17 +283,19 @@ func (r *ConfigSyncReconciler) sync(ctx context.Context, cs *kohenv1alpha1.Confi
 	// Only once the workload is actually wired for this version do the resolved
 	// references count as established (R8.9): a resolution that never reached
 	// the workload must still fail closed on a later outage.
+	released := false
 	if outcome.wired {
 		markSecretsEstablished(cs)
-		if err := r.releasePreviousWorkload(ctx, cs); err != nil {
+		if released, err = r.releasePreviousWorkloads(ctx, cs); err != nil {
 			r.setReady(cs, metav1.ConditionFalse, kohenv1alpha1.ReasonDegraded, r.redactMsg("unwiring the previous workload: "+err.Error()))
 			return ctrl.Result{}, err
 		}
 	}
 
-	// Prune only once every pod runs the new wiring: until then pods of the
-	// previous version still mount the objects being replaced (R8.8, R-SAFE).
-	if outcome.settled {
+	// Prune only once no pod needs the replaced objects: pods of the previous
+	// version still mount them, here and on a workload this sync left (R8.8,
+	// R-SAFE).
+	if outcome.settled && released {
 		if err := r.prune(ctx, cs, cmName, manifests.applied); err != nil {
 			r.setReady(cs, metav1.ConditionFalse, kohenv1alpha1.ReasonDegraded, r.redactMsg(err.Error()))
 			return ctrl.Result{}, err
@@ -300,7 +314,15 @@ func (r *ConfigSyncReconciler) sync(ctx context.Context, cs *kohenv1alpha1.Confi
 func (r *ConfigSyncReconciler) prune(ctx context.Context, cs *kohenv1alpha1.ConfigSync, cmName string, externalSecrets []string) error {
 	err := r.Applier.Prune(ctx, cs, configMapList(), cmName)
 	if err == nil {
-		err = r.pruneExternalSecrets(ctx, cs, externalSecrets...)
+		// One that left git while secretRefs still names it stays: deleting it
+		// would take the Secret away from the pods that use it.
+		keep := slices.Clone(externalSecrets)
+		for _, ref := range cs.Spec.SecretRefs {
+			if ref.Backend == kohenv1alpha1.BackendExternalSecret && ref.ExternalSecret != nil {
+				keep = append(keep, ref.ExternalSecret.Name)
+			}
+		}
+		err = r.pruneExternalSecrets(ctx, cs, keep...)
 	}
 	if err != nil {
 		metrics.PruneTotal.WithLabelValues("error").Inc()
@@ -473,34 +495,86 @@ func inspectWorkload(kind string, live *wire.Live) (workloadState, error) {
 	return st, nil
 }
 
-// releasePreviousWorkload unwires the workload this sync targeted before
-// spec.workloadRef changed. It runs only after the new target is wired, so a
-// mistyped workloadRef never strips a running workload of its config.
-func (r *ConfigSyncReconciler) releasePreviousWorkload(ctx context.Context, cs *kohenv1alpha1.ConfigSync) error {
-	if prev := cs.Status.WiredWorkload; prev != nil && *prev != cs.Spec.WorkloadRef {
-		if err := r.release(ctx, cs, *prev); err != nil {
-			return err
+// releasePreviousWorkloads unwires the workloads this sync targeted before
+// spec.workloadRef changed, and reports whether none of them needs this sync's
+// objects any more. It runs only after the new target is wired, so a mistyped
+// workloadRef never strips a running workload of its config.
+func (r *ConfigSyncReconciler) releasePreviousWorkloads(ctx context.Context, cs *kohenv1alpha1.ConfigSync) (bool, error) {
+	wired := []kohenv1alpha1.WorkloadReference{cs.Spec.WorkloadRef}
+	var firstErr error
+	for _, ref := range cs.Status.WiredWorkloads {
+		if ref == cs.Spec.WorkloadRef {
+			continue
+		}
+		done, err := r.releaseWorkload(ctx, cs, ref)
+		if err != nil && firstErr == nil {
+			firstErr = err
+		}
+		if !done {
+			wired = append(wired, ref)
 		}
 	}
-	cs.Status.WiredWorkload = cs.Spec.WorkloadRef.DeepCopy()
-	return nil
+	cs.Status.WiredWorkloads = wired
+	return len(wired) == 1, firstErr
 }
 
-// release unwires a workload this sync no longer targets, unless another live
-// ConfigSync has taken it over: the field manager is shared, so unwiring would
-// remove that sync's fields.
-func (r *ConfigSyncReconciler) release(ctx context.Context, cs *kohenv1alpha1.ConfigSync, ref kohenv1alpha1.WorkloadReference) error {
+// releaseWorkload unwires one previous workload and reports whether its pods have
+// all been replaced since.
+func (r *ConfigSyncReconciler) releaseWorkload(ctx context.Context, cs *kohenv1alpha1.ConfigSync, ref kohenv1alpha1.WorkloadReference) (bool, error) {
+	live, err := r.Wirer.Get(ctx, ref.Kind, cs.Namespace, ref.Name)
+	if reason, _ := wire.ReasonOf(err); reason == wire.ReasonWorkloadNotFound {
+		return true, nil
+	} else if err != nil {
+		return false, err
+	}
+	other, err := r.otherSyncOn(ctx, cs, ref)
+	if err != nil {
+		return false, err
+	}
+	switch {
+	case other == nil && live.Wired():
+		// The rollout this starts is checked on a later reconcile.
+		return false, r.unwire(ctx, cs, ref)
+	case other != nil && !slices.Contains(other.Status.WiredWorkloads, ref):
+		// The workload still carries this sync's wiring. Hand over only if the
+		// successor waits for exactly that: the name of a ConfigMap owned here.
+		return r.blocksConfigMapOf(ctx, cs, other)
+	}
+	state, err := inspectWorkload(ref.Kind, live)
+	if err != nil {
+		return false, err
+	}
+	return state.progress.Complete && !state.progress.Partial, nil
+}
+
+// blocksConfigMapOf reports whether other has rendered its config but cannot apply
+// it because cs still owns a ConfigMap of that name that it no longer wants.
+func (r *ConfigSyncReconciler) blocksConfigMapOf(ctx context.Context, cs, other *kohenv1alpha1.ConfigSync) (bool, error) {
+	name := other.Spec.ConfigMapName()
+	if name == cs.Spec.ConfigMapName() || !conditionTrue(other, kohenv1alpha1.ConditionRendered) {
+		return false, nil
+	}
+	cm := &metav1.PartialObjectMetadata{}
+	cm.SetGroupVersionKind(corev1.SchemeGroupVersion.WithKind("ConfigMap"))
+	if err := r.Get(ctx, client.ObjectKey{Namespace: cs.Namespace, Name: name}, cm); err != nil {
+		return false, client.IgnoreNotFound(err)
+	}
+	return metav1.IsControlledBy(cm, cs), nil
+}
+
+// otherSyncOn returns another live ConfigSync that targets ref, or nil.
+func (r *ConfigSyncReconciler) otherSyncOn(ctx context.Context, cs *kohenv1alpha1.ConfigSync, ref kohenv1alpha1.WorkloadReference) (*kohenv1alpha1.ConfigSync, error) {
 	var list kohenv1alpha1.ConfigSyncList
 	if err := r.List(ctx, &list, client.InNamespace(cs.Namespace)); err != nil {
-		return err
+		return nil, err
 	}
 	for i := range list.Items {
 		other := &list.Items[i]
 		if other.Name != cs.Name && other.DeletionTimestamp.IsZero() && other.Spec.WorkloadRef == ref {
-			return nil
+			return other, nil
 		}
 	}
-	return r.unwire(ctx, cs, ref)
+	return nil, nil
 }
 
 // unwire retracts Kohen's fields and both version stamps from a workload.
@@ -523,22 +597,23 @@ func (r *ConfigSyncReconciler) finalize(ctx context.Context, cs *kohenv1alpha1.C
 	if !controllerutil.ContainsFinalizer(cs, FinalizerName) {
 		return ctrl.Result{}, nil
 	}
-	// Only unwire if this ConfigSync legitimately owns the workload wiring.
-	// The wire field manager is shared across syncs, so a singleton loser (which
-	// never wired) must NOT unwire — that would retract the incumbent's fields on
-	// the shared workload (H-A / R-WIRE.6, R-SINGLETON).
-	other, err := r.singletonConflict(ctx, cs)
-	if err != nil {
-		return ctrl.Result{}, err
-	}
-	if other == "" {
-		if err := r.unwire(ctx, cs, cs.Spec.WorkloadRef); err != nil {
+	// Unwire the target, and any earlier one a workloadRef change left wired,
+	// except where another live ConfigSync targets the workload: the field manager
+	// is shared, so that would remove the other sync's fields, whether it is the
+	// incumbent or the successor (R-WIRE.6, R-SINGLETON).
+	refs := append([]kohenv1alpha1.WorkloadReference{cs.Spec.WorkloadRef}, cs.Status.WiredWorkloads...)
+	for i, ref := range refs {
+		if slices.Contains(refs[:i], ref) {
+			continue
+		}
+		other, err := r.otherSyncOn(ctx, cs, ref)
+		if err != nil {
 			return ctrl.Result{}, err
 		}
-	}
-	// A workloadRef change that never finished leaves the old target wired.
-	if prev := cs.Status.WiredWorkload; prev != nil && *prev != cs.Spec.WorkloadRef {
-		if err := r.release(ctx, cs, *prev); err != nil {
+		if other != nil {
+			continue
+		}
+		if err := r.unwire(ctx, cs, ref); err != nil {
 			return ctrl.Result{}, err
 		}
 	}
@@ -625,7 +700,7 @@ func (r *ConfigSyncReconciler) setReady(cs *kohenv1alpha1.ConfigSync, status met
 
 func (r *ConfigSyncReconciler) event(cs *kohenv1alpha1.ConfigSync, eventType, reason, msg string) {
 	if r.Recorder != nil {
-		r.Recorder.Event(cs, eventType, reason, r.redactMsg(msg))
+		r.Recorder.Event(cs, eventType, reason, truncate(r.redactMsg(msg)))
 	}
 }
 
@@ -689,6 +764,7 @@ func (r *ConfigSyncReconciler) SetupWithManager(mgr ctrl.Manager) error {
 			Timeout:  r.Config.GitTimeout.Duration,
 		})
 	}
+	r.slots = newFetchSlots(r.Config.MaxConcurrentReconciles)
 	return ctrl.NewControllerManagedBy(mgr).
 		// Ignore our own status writes: reacting to them would defeat the retry
 		// backoff whenever an error message differs between attempts.

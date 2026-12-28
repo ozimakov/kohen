@@ -107,12 +107,55 @@ func parseURL(raw string, allowLocal bool) (parsedURL, error) {
 // redact removes any inline userinfo (user:password@) from a URL so credentials
 // never leak into error messages, status, or events (SPEC R8.3 / TM9).
 func redact(raw string) string {
-	u, err := url.Parse(raw)
-	if err != nil || u.User == nil {
-		return raw
+	if u, err := url.Parse(raw); err == nil && u.Host != "" {
+		if u.User != nil {
+			u.User = url.User("redacted")
+		}
+		return u.String()
 	}
-	u.User = url.User("redacted")
-	return u.String()
+	// scp form (user:password@host:path) or not a URL at all.
+	if i := strings.LastIndex(raw, "@"); i >= 0 {
+		return "redacted" + raw[i:]
+	}
+	return raw
+}
+
+// URLSecrets returns the credentials embedded in a source URL, as written and
+// decoded, for registration with a redactor.
+func URLSecrets(raw string) []string {
+	ep, err := transport.NewEndpoint(strings.TrimSpace(raw))
+	if err != nil {
+		return nil
+	}
+	user, password := ep.User, ep.Password
+	if password == "" {
+		if _, after, ok := strings.Cut(user, ":"); ok { // scp form
+			password = after
+		} else if strings.EqualFold(ep.Protocol, "https") {
+			password = user // https://TOKEN@host
+		}
+	}
+	if password == "" {
+		return nil
+	}
+	out := []string{password, url.QueryEscape(password), url.PathEscape(password)}
+	if u, err := url.Parse(raw); err == nil && u.User != nil {
+		_, written, ok := strings.Cut(u.User.String(), ":")
+		if !ok {
+			written = u.User.String()
+		}
+		out = append(out, written)
+	}
+	return out
+}
+
+// URLHost returns the lower-case host a source URL points at, or "".
+func URLHost(raw string) string {
+	ep, err := transport.NewEndpoint(strings.TrimSpace(raw))
+	if err != nil {
+		return ""
+	}
+	return strings.ToLower(ep.Host)
 }
 
 // validate applies the security guards to a parsed URL: SSRF IP guards

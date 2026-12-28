@@ -2,12 +2,15 @@ package controller_test
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"testing"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -145,6 +148,11 @@ func TestWorkloadRefChangeReleasesOldTarget(t *testing.T) {
 	}
 	finishRollout(t, env, "new")
 	reconcileN(t, r, key, 1)
+	if !configMapExists(t, env, "old-config") {
+		t.Error("old ConfigMap pruned while pods of the old workload still mount it")
+	}
+	finishRollout(t, env, "old")
+	reconcileN(t, r, key, 1)
 	if configMapExists(t, env, "old-config") || !configMapExists(t, env, "new-config") {
 		t.Error("want only the new ConfigMap after the rollout")
 	}
@@ -216,5 +224,76 @@ func TestConfigMapRenamePrunesAfterRollout(t *testing.T) {
 	reconcileN(t, r, key, 1)
 	if configMapExists(t, env, "app-config") {
 		t.Error("old ConfigMap not pruned after the rollout")
+	}
+}
+
+// TestTakeover: a sync that leaves a workload to another one keeps the ConfigMap
+// that the workload still mounts until the successor is ready to replace it.
+func TestTakeover(t *testing.T) {
+	env := testenv.Start(t)
+	makeDeployment(t, env, "shared")
+	makeDeployment(t, env, "other")
+	first := client.ObjectKeyFromObject(makeConfigSync(t, env, "a-first", "shared", kohenv1alpha1.RolloutAuto))
+	f := &fakeFetcher{dir: fixtureDir(t, map[string]string{"app.yaml": "a: 1\n"}), commit: "aaaaaaaaaaaa1111"}
+	r := newReconciler(env, f)
+	reconcileN(t, r, first, 2)
+
+	editSpec(t, env, first, func(s *kohenv1alpha1.ConfigSyncSpec) { s.WorkloadRef.Name = "other" })
+	second := client.ObjectKeyFromObject(makeConfigSync(t, env, "b-second", "shared", kohenv1alpha1.RolloutAuto))
+	reconcileN(t, r, first, 1)
+	finishRollout(t, env, "other")
+	finishRollout(t, env, "shared")
+	reconcileN(t, r, first, 2)
+	if !configMapExists(t, env, "shared-config") {
+		t.Fatal("ConfigMap pruned although the workload mounts it and the successor has not synced")
+	}
+
+	// The successor wants the same ConfigMap name, so the first sync hands it over.
+	reconcileN(t, r, second, 2)
+	reconcileN(t, r, first, 1)
+	reconcileN(t, r, second, 1)
+	if !configMapExists(t, env, "shared-config") || condStatus(getCS(t, env, second), kohenv1alpha1.ConditionWorkloadWired) != metav1.ConditionTrue {
+		t.Errorf("successor did not take over: %+v", getCS(t, env, second).Status)
+	}
+	if got := getCS(t, env, first).Status.WiredWorkloads; len(got) != 1 {
+		t.Errorf("wiredWorkloads = %v", got)
+	}
+}
+
+// TestDeletingOneOfTwoSyncsKeepsWiring: neither the incumbent nor the loser strips
+// a workload that the other sync targets.
+func TestDeletingOneOfTwoSyncsKeepsWiring(t *testing.T) {
+	env := testenv.Start(t)
+	makeDeployment(t, env, "app")
+	first := client.ObjectKeyFromObject(makeConfigSync(t, env, "a-first", "app", kohenv1alpha1.RolloutAuto))
+	second := client.ObjectKeyFromObject(makeConfigSync(t, env, "b-second", "app", kohenv1alpha1.RolloutAuto))
+	editSpec(t, env, second, func(s *kohenv1alpha1.ConfigSyncSpec) { s.ConfigMap.Name = "second-config" })
+	r := newReconciler(env, &fakeFetcher{dir: fixtureDir(t, map[string]string{"app.yaml": "a: 1\n"}), commit: "aaaaaaaaaaaa1111"})
+	reconcileN(t, r, first, 2)
+
+	if err := env.Client.Delete(context.Background(), getCS(t, env, first)); err != nil {
+		t.Fatal(err)
+	}
+	// The successor may well be reconciled before the finalizer of the first runs.
+	reconcileN(t, r, second, 2)
+	reconcileN(t, r, first, 1)
+	vols := getDeploy(t, env, "app").Spec.Template.Spec.Volumes
+	if len(vols) != 1 || vols[0].ConfigMap.Name != "second-config" {
+		t.Errorf("volumes = %+v", vols)
+	}
+}
+
+// TestLongErrorReachesStatus: an oversized message must not fail the status update.
+func TestLongErrorReachesStatus(t *testing.T) {
+	env := testenv.Start(t)
+	makeDeployment(t, env, "app")
+	key := client.ObjectKeyFromObject(makeConfigSync(t, env, "sync", "app", kohenv1alpha1.RolloutAuto))
+	f := &fakeFetcher{dir: fixtureDir(t, map[string]string{"app.yaml": "a: 1\n"}), commit: "aaaaaaaaaaaa1111"}
+	r := newReconciler(env, f)
+	reconcileN(t, r, key, 2)
+	f.err = errors.New(strings.Repeat("é", 40_000))
+	reconcileN(t, r, key, 1)
+	if got := condStatus(getCS(t, env, key), kohenv1alpha1.ConditionFetched); got != metav1.ConditionFalse {
+		t.Errorf("Fetched = %q after a long error", got)
 	}
 }

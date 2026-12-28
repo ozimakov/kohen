@@ -22,7 +22,9 @@ upgrading from 1.0.0-rc.1). Changes since 1.0.0-rc.1:
   checked when connecting, which closes a DNS rebinding gap, for SSH too
 - The operator refuses to start on unknown config keys or malformed
   `sourceAllowList` entries instead of ignoring them
-- Log redaction covers overlapping secrets completely
+- Log redaction covers overlapping secrets completely, and credentials embedded in
+  `source.url`
+- Response bodies of git servers no longer appear in status and events
 
 ### Fixed
 
@@ -30,7 +32,8 @@ upgrading from 1.0.0-rc.1). Changes since 1.0.0-rc.1:
   the workload; changing `spec.path` or `spec.source.ref` at the same commit now
   does when the content differs. The config version is
   `git:<commit>-cfg:<content-hash>[-sec:<hash>]`; stamps written by 1.0.0-rc.1
-  are recognized, so upgrading restarts nothing
+  are recognized, so upgrading alone does not restart a workload (one exception
+  below), but the first commit after it does once
 - Edits to `wiring`, `configMap.name`, and `secretRefs` reach the workload right
   away instead of with the next commit, and wiring that another client stripped
   is restored
@@ -39,14 +42,23 @@ upgrading from 1.0.0-rc.1). Changes since 1.0.0-rc.1:
 - An `ExternalSecret` whose `spec.target.name` differs from its own name is wired
   to the Secret it creates, not to a nonexistent one
 - Replaced ConfigMaps and removed ExternalSecrets are deleted only after the
-  rollout, so pods of the previous version can still start
+  rollout, also that of a workload the sync moved away from, so pods of the
+  previous version can still start. An ExternalSecret that `secretRefs` still names
+  is kept
+- A value rotated in the secret store reaches workloads that use it as an
+  environment variable through an ExternalSecret. **Upgrading restarts these
+  workloads once**, as they may run with an outdated value
+- Deleting one of two ConfigSyncs that target the same workload leaves the other
+  one's wiring in place
+- A long error, such as an HTML error page from a git server, no longer prevents
+  the status update, which left an outdated `Ready=True`
 - Switching `rollout` between `auto` and `none` does not restart the workload
 - `ContainerNotFound` and `WireFailed` are reported by name in metrics
 - The one-`ConfigSync`-per-workload check no longer passes when it cannot list
   ConfigSyncs, and `ProgressDeadlineExceeded` is counted once per stuck rollout
-- One slow or unresponsive repository no longer blocks every other sync: up to
-  `maxConcurrentReconciles` (5) run at once and a fetch ends after `gitTimeout`
-  (2m), for SSH too
+- One slow or unresponsive git server no longer blocks every other sync: up to
+  `maxConcurrentReconciles` (10) run at once, at most half of them against the same
+  host, and a fetch ends after `gitTimeout` (2m), for SSH too
 - Failing syncs keep their retry backoff (1s to 5 min) instead of retrying at once
   when the error text changes
 - The operator no longer keeps every ConfigMap, Deployment and StatefulSet of the

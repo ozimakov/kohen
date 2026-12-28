@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -24,9 +25,22 @@ func setCondition(cs *kohenv1alpha1.ConfigSync, condType string, status metav1.C
 		Type:               condType,
 		Status:             status,
 		Reason:             reason,
-		Message:            msg,
+		Message:            truncate(msg),
 		ObservedGeneration: cs.Generation,
 	})
+}
+
+// maxMessageLen is what the Events API accepts. The limit for conditions is
+// higher, but exceeding it would fail the whole status update and leave a stale
+// Ready=True behind.
+const maxMessageLen = 1024
+
+func truncate(msg string) string {
+	if len(msg) <= maxMessageLen {
+		return msg
+	}
+	const more = "…"
+	return strings.ToValidUTF8(msg[:maxMessageLen-len(more)], "") + more
 }
 
 // redactMsg strips any registered secret material from a message before it is

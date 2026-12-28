@@ -5,9 +5,8 @@
 // it never reads or produces the material (P2).
 //
 // Readiness gates on the ExternalSecret's Ready=True condition (R8.9). The
-// rotation version token is metadata-only (R8.10): the ExternalSecret's
-// status.syncedResourceVersion when present, else the target Secret's
-// resourceVersion plus its key set. No secret value is ever read (R8.3).
+// rotation version token is metadata-only (R8.10): the target
+// Secret's resourceVersion plus its key set. No secret value is ever read (R8.3).
 package eso
 
 import (
@@ -101,7 +100,7 @@ func (r *Resolver) Resolve(ctx context.Context, namespace string, ref secret.Ref
 	return secret.Resolution{
 		Ready:        true,
 		SecretName:   targetName,
-		VersionToken: versionToken(es, s.ResourceVersion, keys),
+		VersionToken: versionToken(s.ResourceVersion, keys),
 	}, nil
 }
 
@@ -158,18 +157,14 @@ func esTargetName(u *unstructured.Unstructured, fallback string) string {
 	return fallback
 }
 
-// versionToken derives a metadata-only rotation token (R8.10): the
-// ExternalSecret's status.syncedResourceVersion when present, else falling back
-// to the target Secret's resourceVersion; the key set is always folded in.
-// Never derived from values. Using synced-revision-when-present avoids spurious
-// version churn from benign metadata writes that bump the Secret's rv.
-func versionToken(es *unstructured.Unstructured, secretRV string, keys []string) string {
-	rev, _, _ := unstructured.NestedString(es.Object, "status", "syncedResourceVersion")
-	if rev == "" {
-		rev = secretRV
-	}
+// versionToken derives a metadata-only rotation token (R8.10) from the target
+// Secret's resourceVersion and key set, never from values. The ExternalSecret's
+// status.syncedResourceVersion is no substitute: it identifies the version of the
+// ExternalSecret itself and stays the same when the value rotates in the store.
+// ESO does not write a Secret whose data is unchanged.
+func versionToken(secretRV string, keys []string) string {
 	h := sha256.New()
-	h.Write([]byte(rev))
+	h.Write([]byte(secretRV))
 	h.Write([]byte{0})
 	h.Write([]byte(strings.Join(keys, ",")))
 	return hex.EncodeToString(h.Sum(nil))[:tokenLen]

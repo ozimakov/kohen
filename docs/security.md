@@ -105,7 +105,7 @@ Git credentials must reference Secrets labeled `kohen.dev/git-credential=true`
 ## Secret handling (R8.3 / TM9)
 
 Kohen **never** stores, generates, or logs secret values. Rotation detection
-uses metadata tokens only (`resourceVersion`, ESO synced revision).
+uses metadata tokens only (the `Secret`'s `resourceVersion` and key names).
 
 CI runs leak scanners on every PR touching reconcile/logging packages and in the
 U2/U3 e2e suites.

@@ -2,6 +2,7 @@ package controller_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -14,12 +15,13 @@ import (
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
 	kohenv1alpha1 "github.com/ozimakov/kohen/api/v1alpha1"
+	"github.com/ozimakov/kohen/internal/config"
 	"github.com/ozimakov/kohen/internal/controller"
 	"github.com/ozimakov/kohen/internal/git"
 	"github.com/ozimakov/kohen/internal/testenv"
 )
 
-// stallingFetcher never answers for one URL, like a repository that hangs.
+// stallingFetcher never answers for one URL, like a git server that hangs.
 type stallingFetcher struct {
 	fakeFetcher
 	stallURL string
@@ -59,8 +61,8 @@ func TestManager(t *testing.T) {
 	}
 	f := &stallingFetcher{
 		fakeFetcher: fakeFetcher{dir: fixtureDir(t, map[string]string{"app.yaml": "a: 1\n"}), commit: "aaaaaaaaaaaa1111"},
-		stallURL:    "https://github.com/acme/stalled.git",
-		stalled:     make(chan struct{}, 1),
+		stallURL:    "https://git.stalled.example/acme/config.git",
+		stalled:     make(chan struct{}, 100),
 	}
 	if err := (&controller.ConfigSyncReconciler{
 		Client: mgr.GetClient(), Scheme: mgr.GetScheme(), Recorder: record.NewFakeRecorder(1000), Fetcher: f,
@@ -76,14 +78,27 @@ func TestManager(t *testing.T) {
 		}
 	}()
 
-	// Occupy a worker for the rest of the test.
-	stalled := makeConfigSync(t, env, "stalled", "nowhere", kohenv1alpha1.RolloutAuto)
-	editSpec(t, env, client.ObjectKeyFromObject(stalled), func(s *kohenv1alpha1.ConfigSyncSpec) { s.Source.URL = f.stallURL })
-	<-f.stalled
+	// More syncs on a hanging server than there are workers, for the whole test.
+	for i := range 2 * config.DefaultMaxConcurrentReconciles {
+		name := fmt.Sprintf("stalled-%d", i)
+		stalled := &kohenv1alpha1.ConfigSync{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default"},
+			Spec: kohenv1alpha1.ConfigSyncSpec{
+				Source: kohenv1alpha1.GitSource{URL: f.stallURL}, Path: "svc",
+				WorkloadRef: kohenv1alpha1.WorkloadReference{Kind: "Deployment", Name: name},
+			},
+		}
+		if err := env.Client.Create(ctx, stalled); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range config.DefaultMaxConcurrentReconciles / 2 {
+		<-f.stalled
+	}
 
 	makeDeployment(t, env, "app")
 	key := client.ObjectKeyFromObject(makeConfigSync(t, env, "sync", "app", kohenv1alpha1.RolloutAuto))
-	eventually(t, "sync wired while another repository hangs", func() bool {
+	eventually(t, "sync wired while another git server hangs", func() bool {
 		return condStatus(getCS(t, env, key), kohenv1alpha1.ConditionWorkloadWired) == metav1.ConditionTrue
 	})
 

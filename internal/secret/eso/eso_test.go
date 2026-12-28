@@ -148,39 +148,38 @@ func TestESODefaultTargetName(t *testing.T) {
 	}
 }
 
-// TestESOTokenTracksSyncedRevision: a change to status.syncedResourceVersion
-// (a rotation ESO recorded) changes the token (R8.10).
-func TestESOTokenTracksSyncedRevision(t *testing.T) {
+// TestESOTokenTracksRotation: when a value rotates in the store, ESO updates the
+// target Secret and leaves status.syncedResourceVersion alone, which describes the
+// ExternalSecret itself (R8.5, R8.10).
+func TestESOTokenTracksRotation(t *testing.T) {
 	env := testenv.Start(t, "test/crds")
 	ctx := context.Background()
-	es := newES("rot-es", "rot-secret")
-	createES(t, env, es, true, "rev-1")
-	makeSecret(t, env, "rot-secret", map[string][]byte{"k": []byte("v")})
+	createES(t, env, newES("rot-es", "rot-secret"), true, "1-abcdef")
+	makeSecret(t, env, "rot-secret", map[string][]byte{"k": []byte("v1")})
 	r := eso.New(env.Client)
-
-	res1, err := r.Resolve(ctx, "default", secret.Ref{SecretName: "rot-es"})
-	if err != nil {
-		t.Fatal(err)
+	token := func() string {
+		t.Helper()
+		res, err := r.Resolve(ctx, "default", secret.Ref{SecretName: "rot-es"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.VersionToken
 	}
 
-	// ESO records a new synced revision.
-	cur := &unstructured.Unstructured{}
-	cur.SetGroupVersionKind(esGVK)
-	if err := env.Client.Get(ctx, client.ObjectKey{Namespace: "default", Name: "rot-es"}, cur); err != nil {
+	before := token()
+	if token() != before {
+		t.Error("token changed without a rotation")
+	}
+	sec := &corev1.Secret{}
+	if err := env.Client.Get(ctx, client.ObjectKey{Namespace: "default", Name: "rot-secret"}, sec); err != nil {
 		t.Fatal(err)
 	}
-	_ = unstructured.SetNestedField(cur.Object, "rev-2", "status", "syncedResourceVersion")
-	_ = unstructured.SetNestedField(cur.Object, []any{map[string]any{"type": "Ready", "status": "True"}}, "status", "conditions")
-	if err := env.Client.Status().Update(ctx, cur); err != nil {
+	sec.Data["k"] = []byte("v2")
+	if err := env.Client.Update(ctx, sec); err != nil {
 		t.Fatal(err)
 	}
-
-	res2, err := r.Resolve(ctx, "default", secret.Ref{SecretName: "rot-es"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res1.VersionToken == res2.VersionToken {
-		t.Errorf("token did not change on synced-revision rotation: %q", res2.VersionToken)
+	if token() == before {
+		t.Error("token did not change on rotation")
 	}
 }
 

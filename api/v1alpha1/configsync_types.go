@@ -295,11 +295,13 @@ type ConfigSyncStatus struct {
 	// +optional
 	WorkloadVersion string `json:"workloadVersion,omitempty"`
 
-	// WiredWorkload is the workload Kohen last wired. When spec.workloadRef
-	// changes, Kohen's fields are removed from this workload once the new target
-	// is wired.
+	// WiredWorkloads are the workloads that use this sync's config: the target,
+	// and after a change of spec.workloadRef the previous ones until Kohen's
+	// fields are removed and their pods replaced. Until then nothing they may
+	// still mount is deleted.
 	// +optional
-	WiredWorkload *WorkloadReference `json:"wiredWorkload,omitempty"`
+	// +listType=atomic
+	WiredWorkloads []WorkloadReference `json:"wiredWorkloads,omitempty"`
 
 	// RolloutInProgress reflects whether the workload is mid-rollout.
 	// +optional
