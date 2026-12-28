@@ -15,6 +15,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/pem"
 	"flag"
 	"fmt"
 	"io"
@@ -88,6 +89,13 @@ func main() {
 		}
 		fmt.Fprintln(w, sha)
 	})
+	cert, err := selfSignedCert(os.Getenv("TLS_HOST"))
+	if err != nil {
+		log.Fatalf("generating cert: %v", err)
+	}
+	mux.HandleFunc("/admin/ca.crt", func(w http.ResponseWriter, _ *http.Request) {
+		_ = pem.Encode(w, &pem.Block{Type: "CERTIFICATE", Bytes: cert.Certificate[0]})
+	})
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprintln(w, "ok") })
 	var gitHandler http.Handler = cgiHandler
 	if authUser != "" || authPass != "" {
@@ -96,10 +104,6 @@ func main() {
 	}
 	mux.Handle("/", gitHandler)
 
-	cert, err := selfSignedCert()
-	if err != nil {
-		log.Fatalf("generating cert: %v", err)
-	}
 	srv := &http.Server{
 		Addr:              *addr,
 		Handler:           mux,
@@ -205,29 +209,32 @@ func commitFile(repoDir, rel string, content []byte) (string, error) {
 	return h.String(), nil
 }
 
-func selfSignedCert() (tls.Certificate, error) {
+// selfSignedCert is valid for host, the name clients that verify TLS use.
+func selfSignedCert(host string) (tls.Certificate, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return tls.Certificate{}, err
+	}
+	names := []string{"localhost", "gitserver"}
+	if host != "" {
+		names = append(names, host)
 	}
 	tmpl := &x509.Certificate{
 		SerialNumber:          big.NewInt(time.Now().UnixNano()),
 		Subject:               pkix.Name{CommonName: "kohen-e2e-gitserver"},
 		NotBefore:             time.Now().Add(-time.Hour),
 		NotAfter:              time.Now().Add(24 * time.Hour),
-		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
+		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment | x509.KeyUsageCertSign,
 		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 		BasicConstraintsValid: true,
-		DNSNames:              []string{"*", "localhost", "gitserver"},
+		IsCA:                  true,
+		DNSNames:              names,
 		IPAddresses:           []net.IP{net.IPv4(127, 0, 0, 1)},
 	}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
 	if err != nil {
 		return tls.Certificate{}, err
 	}
-	// Wildcard DNSNames like "*" don't cover the service FQDN; the operator
-	// connects with InsecureSkipTLSVerify in e2e, so the SAN is only a
-	// formality. Build the tls.Certificate directly from DER + key.
 	leaf, err := x509.ParseCertificate(der)
 	if err != nil {
 		return tls.Certificate{}, err
