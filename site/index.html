@@ -3,9 +3,18 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Kohen — Kubernetes-native config from a dedicated git repo</title>
-  <meta name="description" content="Kohen is a Kubernetes-native operator that syncs domain-specific config from a dedicated git repository into native ConfigMaps, Secret wiring, and version-matched rollouts." />
+  <title>Kohen: config from its own git repo, for Kubernetes</title>
+  <meta name="description" content="Kubernetes operator that turns a path in a git repository into a mounted ConfigMap and one rolling update, only for the app that uses it. Works next to Argo CD and Flux." />
   <link rel="canonical" href="https://kohen.zimakov.net/" />
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://kohen.zimakov.net/" />
+  <meta property="og:title" content="Kohen: push config. Only that app rolls." />
+  <meta property="og:description" content="A Kubernetes operator for config that lives in its own git repository." />
+  <meta property="og:image" content="https://kohen.zimakov.net/social.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" />
@@ -16,94 +25,143 @@
   <header class="top">
     <a class="wordmark" href="./">Kohen</a>
     <nav aria-label="Primary">
+      <a href="#try">Try it</a>
       <a href="docs.html">Docs</a>
       <a href="https://github.com/ozimakov/kohen">GitHub</a>
-      <a class="nav-cta" href="https://github.com/ozimakov/kohen/releases">Releases</a>
     </nav>
   </header>
 
   <main id="main">
-    <section class="hero" aria-label="Intro">
+    <section class="hero">
       <div class="hero-copy">
-        <p class="brand">Kohen</p>
-        <h1>Kubernetes-native config from a dedicated git repo</h1>
+        <h1>Push config.<br />Only that app rolls.</h1>
         <p class="lede">
-          A cluster operator for apps that consume domain-specific config from their own config repository —
-          not the deployment repo. Kohen renders native ConfigMaps, wires Secrets with existing Kubernetes mechanics, and rolls each workload once when its own config changes.
+          Kohen is a Kubernetes operator for config that lives in its own git repository.
+          Name a path and a workload. It mounts the files as a ConfigMap and does one
+          rolling update per change.
         </p>
         <div class="cta-row">
-          <a class="btn primary" href="docs.html#when">When to use it</a>
-          <a class="btn ghost" href="https://github.com/ozimakov/kohen/blob/main/docs/getting-started-and-gitops.md">Getting started</a>
+          <a class="btn primary" href="#try">Try it on a cluster</a>
+          <a class="btn ghost" href="https://github.com/ozimakov/kohen">View on GitHub</a>
         </div>
       </div>
-      <div class="hero-visual" aria-hidden="true">
-        <svg class="flow" viewBox="0 0 960 540" role="img">
-          <defs>
-            <linearGradient id="plane" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stop-color="#0f2a24"/>
-              <stop offset="55%" stop-color="#1a3d34"/>
-              <stop offset="100%" stop-color="#0b1c18"/>
-            </linearGradient>
-            <linearGradient id="trace" x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0%" stop-color="#c4a35a" stop-opacity="0"/>
-              <stop offset="40%" stop-color="#e2c27a"/>
-              <stop offset="100%" stop-color="#7eb8a2" stop-opacity="0.2"/>
-            </linearGradient>
-          </defs>
-          <rect width="960" height="540" fill="url(#plane)"/>
-          <g class="grid">
-            <path d="M0 90 H960 M0 180 H960 M0 270 H960 M0 360 H960 M0 450 H960" stroke="#2f5a4e" stroke-opacity=".35"/>
-            <path d="M120 0 V540 M240 0 V540 M360 0 V540 M480 0 V540 M600 0 V540 M720 0 V540 M840 0 V540" stroke="#2f5a4e" stroke-opacity=".22"/>
-          </g>
-          <path class="pulse" d="M80 270 C220 120, 340 420, 480 270 S740 120, 880 270" fill="none" stroke="url(#trace)" stroke-width="3"/>
-          <g class="nodes" font-family="IBM Plex Mono, monospace" font-size="18" fill="#e8f2ec">
-            <text x="80" y="250">config repo</text>
-            <text x="420" y="250">ConfigMap</text>
-            <text x="740" y="250">rollout</text>
-          </g>
-        </svg>
+
+      <figure class="demo" id="demo" data-step="4">
+        <div class="commit">
+          <p class="commit-head"><span>platform-config</span><span class="sha">9c41e07</span></p>
+          <p class="file">services/checkout/prod/limits.yaml</p>
+          <pre><span class="del">- maxCartItems: 50</span>
+<span class="add">+ maxCartItems: 80</span></pre>
+        </div>
+        <ul class="apps">
+          <li class="target"><span class="app">checkout</span><span class="pods"><i></i><i></i><i></i></span><span class="ver"><b class="old">4be2a90</b><b class="new">9c41e07</b></span></li>
+          <li><span class="app">payments</span><span class="pods"><i></i><i></i><i></i></span><span class="ver">4be2a90</span></li>
+          <li><span class="app">search</span><span class="pods"><i></i><i></i><i></i></span><span class="ver">71d0c3f</span></li>
+        </ul>
+        <figcaption>
+          A commit under <code>services/checkout/prod</code> rolls <code>checkout</code>.
+          The other apps in the same repository keep running.
+          <button type="button" id="replay" hidden>Replay</button>
+        </figcaption>
+      </figure>
+    </section>
+
+    <section class="band split" id="how">
+      <div>
+        <h2>One object per app</h2>
+        <p>
+          The app stays as it is: no sidecar, no chart change, no new image. Something else,
+          such as Argo CD, Flux or Helm, keeps deploying it.
+        </p>
+        <p>
+          Kohen adds a volume and a mount to the running workload, and an annotation that
+          tells which config each pod has. Delete the <code>ConfigSync</code> and they are
+          gone again.
+        </p>
+      </div>
+      <pre class="code"><span class="k">apiVersion:</span> kohen.dev/v1alpha1
+<span class="k">kind:</span> ConfigSync
+<span class="k">metadata:</span>
+  <span class="k">name:</span> checkout
+  <span class="k">namespace:</span> checkout
+<span class="k">spec:</span>
+  <span class="k">source:</span>
+    <span class="k">url:</span> https://github.com/acme/platform-config.git
+  <span class="k">path:</span> services/checkout/prod
+  <span class="k">workloadRef:</span>
+    <span class="k">kind:</span> Deployment
+    <span class="k">name:</span> checkout</pre>
+    </section>
+
+    <section class="band" id="why">
+      <h2>What you can rely on</h2>
+      <dl class="facts">
+        <div><dt>An outage changes nothing</dt><dd>If git or a secret store is down, apps keep the last good config, and Kohen recovers by itself.</dd></div>
+        <div><dt>Roll back like code</dt><dd>Revert the commit, or pin a tag. The config version is on every pod.</dd></div>
+        <div><dt>Secrets wait their turn</dt><dd>Wires Secrets from External Secrets Operator, Sealed Secrets or your own. Nothing rolls until a new one exists, and Kohen does not read the values.</dd></div>
+        <div><dt>No fight with GitOps</dt><dd>Kohen owns only the fields it adds. CI runs it next to real Argo CD and Flux, without ignore rules.</dd></div>
+        <div><dt>Deployment, StatefulSet, DaemonSet</dt><dd>Apps that reload files by themselves can skip the rollout.</dd></div>
+        <div><dt>Made to be locked down</dt><dd>One namespace or the whole cluster, allow-lists for repositories, signed images and charts, an SBOM.</dd></div>
+      </dl>
+    </section>
+
+    <section class="band split" id="try">
+      <div>
+        <h2>Try it</h2>
+        <p>
+          You need a cluster to experiment on. The demo config comes from the Kohen
+          repository, so there is nothing to set up.
+        </p>
+        <p>
+          <a href="https://github.com/ozimakov/kohen/blob/main/docs/quickstart.md">The quickstart</a>
+          goes on to change the config, watch the pods roll and undo it all.
+        </p>
+      </div>
+      <div class="copybox">
+        <button type="button" id="copy" hidden>Copy</button>
+        <pre class="code" id="commands" tabindex="0">helm install kohen oci://ghcr.io/ozimakov/kohen/charts/kohen \
+  --namespace kohen-system --create-namespace --wait
+
+BASE=https://raw.githubusercontent.com/ozimakov/kohen/main
+kubectl apply -f $BASE/examples/quickstart/app.yaml
+kubectl apply -f $BASE/examples/quickstart/configsync.yaml
+
+kubectl -n kohen-demo get configsync web --watch</pre>
       </div>
     </section>
 
-    <section class="strip" id="pattern">
-      <h2>The pattern</h2>
-      <p>
-        Keep domain and environment config in a dedicated git repo. Deploy the app with GitOps.
-        Kohen bridges the two as a Kubernetes-native control loop: path → ConfigMap → mount → stamp → roll —
-        no sidecars, no private volumes, no non-Kubernetes delivery path.
-      </p>
-      <p>
-        Works with Deployments, StatefulSets and DaemonSets, and with secrets from the
-        External Secrets Operator, Sealed Secrets or plain Kubernetes Secrets.
-      </p>
-      <pre class="diagram" aria-label="Config repo to workload flow">Config repo                     Deploy / GitOps
-(domain + env config)           (app manifests)
-        │                              │
-        │ path                         │ Deployment
-        ▼                              ▼
-     ┌──────┐                   ┌──────────────┐
-     │Kohen │── ConfigMap ─────▶│   Workload   │
-     └──────┘── mount+rollout ─▶└──────────────┘</pre>
-    </section>
-
-    <section class="strip alt" id="when">
-      <h2>When to use it</h2>
-      <p>
-        Use Kohen when a dedicated config repo should drive a workload's native ConfigMap, Secret wiring,
-        and rollouts — especially alongside Argo CD or Flux. Skip it when GitOps already owns the
-        ConfigMap from the same repo, or when you only need secrets or restart-on-change.
-      </p>
-      <p>
-        <a href="docs.html#when">Decision table →</a>
-      </p>
+    <section class="band" id="fit">
+      <h2>Is it for you?</h2>
+      <div class="fit">
+        <div>
+          <h3>A good fit</h3>
+          <ul>
+            <li>Config has its own repository, with its own owners and pace</li>
+            <li>One repository holds many services and environments</li>
+            <li>You want each change to reach the pods without a deployment</li>
+          </ul>
+        </div>
+        <div>
+          <h3>Use something else</h3>
+          <ul>
+            <li>Config sits next to the app's manifests: your GitOps tool does this</li>
+            <li>You only want restarts when a ConfigMap changes: Reloader</li>
+            <li>One app has more than about 1&nbsp;MiB of files: git-sync</li>
+          </ul>
+        </div>
+      </div>
+      <p><a href="https://github.com/ozimakov/kohen/blob/main/docs/comparison.md">Full comparison</a></p>
     </section>
   </main>
 
   <footer>
-    <p>Apache-2.0 · <a href="https://github.com/ozimakov/kohen">ozimakov/kohen</a> · API <code>kohen.dev/v1alpha1</code></p>
+    <p>
+      Apache 2.0 · <a href="https://github.com/ozimakov/kohen">Source</a> ·
+      <a href="https://github.com/ozimakov/kohen/releases">Releases</a> ·
+      <a href="https://github.com/ozimakov/kohen/blob/main/ROADMAP.md">Roadmap</a> ·
+      <a href="https://github.com/ozimakov/kohen/issues">Questions and ideas</a>
+    </p>
   </footer>
-  <script>
-    document.documentElement.classList.add("ready");
-  </script>
+  <script src="home.js" defer></script>
 </body>
 </html>
