@@ -27,32 +27,39 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        k8s: [v1.31.0, v1.30.0]
-        install: [helm, manifests]
+        # Latest minor under both install methods, plus the oldest minor whose
+        # kind node image still runs on current runners (SPEC T4).
+        include:
+          - { k8s: v1.37.0, install: helm }
+          - { k8s: v1.37.0, install: manifests }
+          - { k8s: v1.31.14, install: helm }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
 
       - name: Create kind cluster
-        uses: helm/kind-action@v1.10.0
+        uses: helm/kind-action@v1.15.2
         with:
           cluster_name: kohen
-          version: v0.24.0
+          version: v0.33.0
           node_image: kindest/node:${{ matrix.k8s }}
 
-      - uses: azure/setup-helm@v4
+      - uses: azure/setup-helm@v5
         with:
-          version: v3.16.3
+          version: v3.22.2
 
       - name: Build images
         run: |
           chmod +x scripts/ci-docker-retry.sh
           scripts/ci-docker-retry.sh docker build -t "$IMG" -f Dockerfile .
           scripts/ci-docker-retry.sh docker build -t "$GITSERVER_IMG" -f test/e2e/gitserver/Dockerfile .
-          scripts/ci-docker-retry.sh docker pull busybox:1.36
+          # Rebuild the public image locally: a pulled multi-platform manifest
+          # references layers for other platforms, which kind cannot load.
+          echo 'FROM busybox:1.36' > /tmp/busybox.Dockerfile
+          scripts/ci-docker-retry.sh docker build -t busybox:1.36 -f /tmp/busybox.Dockerfile .
           kind load docker-image "$IMG" --name kohen
           kind load docker-image "$GITSERVER_IMG" --name kohen
           kind load docker-image busybox:1.36 --name kohen
@@ -116,21 +123,21 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
 
-      - uses: helm/kind-action@v1.10.0
+      - uses: helm/kind-action@v1.15.2
         with:
           cluster_name: kohen-ns
-          version: v0.24.0
-          node_image: kindest/node:v1.31.0
+          version: v0.33.0
+          node_image: kindest/node:v1.37.0
 
-      - uses: azure/setup-helm@v4
+      - uses: azure/setup-helm@v5
         with:
-          version: v3.16.3
+          version: v3.22.2
 
       - name: Build & load image
         run: |
@@ -162,21 +169,21 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
 
-      - uses: helm/kind-action@v1.10.0
+      - uses: helm/kind-action@v1.15.2
         with:
           cluster_name: kohen-uninstall
-          version: v0.24.0
-          node_image: kindest/node:v1.31.0
+          version: v0.33.0
+          node_image: kindest/node:v1.37.0
 
-      - uses: azure/setup-helm@v4
+      - uses: azure/setup-helm@v5
         with:
-          version: v3.16.3
+          version: v3.22.2
 
       - name: Build & load image
         run: |

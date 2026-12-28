@@ -4,6 +4,23 @@ All notable changes to Kohen are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- Project site deploy: publish `site/` from **`main`** via GitHub Actions Pages
+  (`actions/deploy-pages`); stop publishing an orphan `gh-pages` branch
+- Site and docs: position Kohen as a **Kubernetes-native** operator (native
+  ConfigMaps/Secrets, no sidecars or private volumes)
+- Release publishing automation: SemVer validation, dry-run packaging,
+  digest-based cosign, OCI chart under `ghcr.io/ozimakov/kohen/charts`,
+  pinned manifest image tags, `SHA256SUMS`, prerelease-aware `:latest`
+- Release workflow triggers on **GitHub Release `published`** and attaches
+  artifacts to that release (replacing tag-push → create-release)
+- Dependencies: go-git 5.19, controller-runtime 0.25, Kubernetes libraries 0.37,
+  Go 1.27 toolchain; CI runs `govulncheck` and Dependabot is enabled
+- CI matrix: Kubernetes 1.37 (Helm and plain manifests) and 1.31
+
 ## [1.0.0] — 2026-07-16
 
 First public product release. API group/version remains `kohen.dev/v1alpha1`
@@ -30,19 +47,5 @@ First public product release. API group/version remains `kohen.dev/v1alpha1`
 - SPEC promoted from Draft v0.6 to **v1.0**
 - Closed nested-path key separator (`__`); documented poll-bounded rotation
 - Kubernetes floor aligned to **1.28+**; SECURITY supports **1.0.x**
-
-## [Unreleased]
-
-### Changed
-
-- Project site deploy: publish `site/` from **`main`** via GitHub Actions Pages
-  (`actions/deploy-pages`); stop publishing an orphan `gh-pages` branch
-- Site and docs: position Kohen as a **Kubernetes-native** operator (native
-  ConfigMaps/Secrets, no sidecars or private volumes)
-- Release publishing automation: SemVer validation, dry-run packaging,
-  digest-based cosign, OCI chart under `ghcr.io/ozimakov/kohen/charts`,
-  pinned manifest image tags, `SHA256SUMS`, prerelease-aware `:latest`
-- Release workflow triggers on **GitHub Release `published`** and attaches
-  artifacts to that release (replacing tag-push → create-release)
 
 [1.0.0]: https://github.com/ozimakov/kohen/releases/tag/v1.0.0

@@ -5,6 +5,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    # Weekly, so newly published advisories surface without a code change.
+    - cron: '23 4 * * 1'
 
 # Least privilege: CI only needs to read the repository.
 permissions:
@@ -20,25 +23,23 @@ jobs:
     name: Lint
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
-          # Tracks the go directive in go.mod (>= 1.23, SPEC T1). Using a
-          # release-built golangci-lint via the action avoids the toolchain
-          # mismatch seen when building it against an older base Go.
+          # Tracks the toolchain directive in go.mod (SPEC T1).
           go-version-file: go.mod
           cache: true
       - name: golangci-lint
-        uses: golangci/golangci-lint-action@v6
+        uses: golangci/golangci-lint-action@v10
         with:
-          version: v1.61.0
+          version: v2.14.0
 
   generate:
     name: Codegen up to date
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
@@ -51,10 +52,10 @@ jobs:
     name: Helm chart
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: azure/setup-helm@v4
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v5
         with:
-          version: v3.16.3
+          version: v3.22.2
       - name: helm lint
         run: helm lint deploy/helm/kohen
       - name: helm template (cluster scope)
@@ -78,10 +79,10 @@ jobs:
     name: Build & Test
     runs-on: ubuntu-latest
     env:
-      ENVTEST_K8S_VERSION: "1.31.0"
+      ENVTEST_K8S_VERSION: "1.37.0"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
@@ -91,7 +92,7 @@ jobs:
           git diff --exit-code go.mod go.sum
       - name: Set up envtest (Tier 2 assets)
         run: |
-          go install sigs.k8s.io/controller-runtime/tools/setup-envtest@release-0.19
+          go install sigs.k8s.io/controller-runtime/tools/setup-envtest@release-0.25
           echo "KUBEBUILDER_ASSETS=$(setup-envtest use ${ENVTEST_K8S_VERSION} -p path)" >> "$GITHUB_ENV"
       - name: Vet
         run: go vet ./...
@@ -102,10 +103,23 @@ jobs:
       - name: Coverage summary
         run: go tool cover -func=coverage.out | tail -n 1
 
+  vuln:
+    name: Vulnerability scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      # Fails only on vulnerabilities whose affected symbols Kohen calls.
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
   docs:
     name: Documentation checks
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Doc link check
         run: bash scripts/verify-doc-links.sh

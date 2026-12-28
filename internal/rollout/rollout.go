@@ -170,7 +170,7 @@ func StampNoRestart(ctx context.Context, c client.Client, kind, ns, name, versio
 		return err
 	}
 	obj.SetAnnotations(map[string]string{kohenv1alpha1.AnnotationConfigSHA: version})
-	return c.Patch(ctx, obj, client.Apply, client.FieldOwner(StampFieldManager))
+	return c.Apply(ctx, client.ApplyConfigurationFromUnstructured(obj), client.FieldOwner(StampFieldManager))
 }
 
 // ClearStamp retracts the object-metadata config-sha annotation owned by
@@ -191,7 +191,7 @@ func ClearStamp(ctx context.Context, c client.Client, kind, ns, name string) err
 		}
 		return err
 	}
-	return c.Patch(ctx, obj, client.Apply, client.FieldOwner(StampFieldManager))
+	return c.Apply(ctx, client.ApplyConfigurationFromUnstructured(obj), client.FieldOwner(StampFieldManager))
 }
 
 // ObjectStamp returns the workload OBJECT metadata config-sha annotation

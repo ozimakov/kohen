@@ -46,6 +46,9 @@ const FinalizerName = "kohen.dev/finalizer"
 // progressingRequeue is a short requeue used while a rollout is in progress.
 const progressingRequeue = 10 * time.Second
 
+// conflictRequeue retries a status write that lost an optimistic-lock race.
+const conflictRequeue = time.Second
+
 // ConfigSyncReconciler reconciles ConfigSync objects.
 type ConfigSyncReconciler struct {
 	client.Client
@@ -94,7 +97,6 @@ func (r *ConfigSyncReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 		if err := r.Update(ctx, &cs); err != nil {
 			return ctrl.Result{}, err
 		}
-		return ctrl.Result{Requeue: true}, nil
 	}
 
 	// Force-sync annotation: clear it so re-setting an identical value re-triggers
@@ -105,7 +107,6 @@ func (r *ConfigSyncReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 			return ctrl.Result{}, err
 		}
 		r.event(&cs, corev1.EventTypeNormal, "SyncNow", "processed force-sync annotation")
-		return ctrl.Result{Requeue: true}, nil
 	}
 
 	result, syncErr := r.sync(ctx, &cs)
@@ -114,7 +115,8 @@ func (r *ConfigSyncReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 
 	if err := r.Status().Update(ctx, &cs); err != nil {
 		if apierrors.IsConflict(err) {
-			return ctrl.Result{Requeue: true}, nil
+			// Lost a race with a concurrent write: retry promptly on fresh state.
+			return ctrl.Result{RequeueAfter: conflictRequeue}, nil
 		}
 		log.Error(err, "updating status")
 		return ctrl.Result{}, err

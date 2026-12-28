@@ -7,10 +7,21 @@
 package testenv
 
 import (
+	"context"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
 
+	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -25,9 +36,51 @@ type Env struct {
 	Client client.Client
 }
 
-// Start boots an envtest control plane with the Kohen CRDs installed and returns
-// a client wired to the combined scheme. It registers cleanup on t and skips the
-// test if KUBEBUILDER_ASSETS is unset.
+// shared holds the control planes started by this test process, keyed by their
+// CRD directories, so a package pays the (multi-second) boot cost once instead
+// of once per test. It is only used by packages whose TestMain calls Main,
+// which owns the teardown.
+var shared struct {
+	mu      sync.Mutex
+	enabled bool
+	envs    map[string]*sharedEnv
+}
+
+type sharedEnv struct {
+	env  *Env
+	stop func() error
+}
+
+// Main runs a package's tests against a control plane shared between them and
+// stops it afterwards. Use it from TestMain:
+//
+//	func TestMain(m *testing.M) { testenv.Main(m) }
+//
+// Start resets the shared state after each test, so tests stay independent but
+// MUST NOT call t.Parallel.
+func Main(m *testing.M) {
+	shared.mu.Lock()
+	shared.enabled = true
+	shared.envs = map[string]*sharedEnv{}
+	shared.mu.Unlock()
+
+	code := m.Run()
+
+	shared.mu.Lock()
+	defer shared.mu.Unlock()
+	for _, e := range shared.envs {
+		if err := e.stop(); err != nil {
+			fmt.Fprintf(os.Stderr, "stopping envtest: %v\n", err)
+		}
+	}
+	os.Exit(code)
+}
+
+// Start returns a running envtest control plane with the Kohen CRDs installed
+// and a client wired to the combined scheme. It registers cleanup on t and
+// skips the test if KUBEBUILDER_ASSETS is unset. In packages using Main the
+// control plane is shared and only its test objects are removed on cleanup;
+// otherwise each call boots its own.
 //
 // extraCRDDirs are additional CRD directories (repo-relative) to install
 // alongside Kohen's own — e.g. "test/crds" for the ExternalSecret CRD used by
@@ -38,6 +91,31 @@ func Start(t *testing.T, extraCRDDirs ...string) *Env {
 		t.Skip("KUBEBUILDER_ASSETS not set; skipping envtest (Tier 2) test")
 	}
 
+	shared.mu.Lock()
+	defer shared.mu.Unlock()
+	if !shared.enabled {
+		env, stop := boot(t, extraCRDDirs)
+		t.Cleanup(func() {
+			if err := stop(); err != nil {
+				t.Logf("stopping envtest: %v", err)
+			}
+		})
+		return env
+	}
+
+	key := strings.Join(extraCRDDirs, "|")
+	e, ok := shared.envs[key]
+	if !ok {
+		env, stop := boot(t, extraCRDDirs)
+		e = &sharedEnv{env: env, stop: stop}
+		shared.envs[key] = e
+	}
+	t.Cleanup(func() { reset(t, e.env) })
+	return e.env
+}
+
+func boot(t *testing.T, extraCRDDirs []string) (*Env, func() error) {
+	t.Helper()
 	root := repoRoot(t)
 	crdPaths := []string{filepath.Join(root, "config", "crd", "bases")}
 	for _, d := range extraCRDDirs {
@@ -63,13 +141,50 @@ func Start(t *testing.T, extraCRDDirs ...string) *Env {
 		_ = e.Stop()
 		t.Fatalf("creating client: %v", err)
 	}
+	return &Env{Cfg: cfg, Client: cl}, e.Stop
+}
 
-	t.Cleanup(func() {
-		if err := e.Stop(); err != nil {
-			t.Logf("stopping envtest: %v", err)
+// reset removes every object the tests create so the next test starts clean.
+// Finalizers are cleared first: no controller runs in envtest to honor them.
+func reset(t *testing.T, env *Env) {
+	t.Helper()
+	ctx := context.Background()
+	lists := []client.ObjectList{
+		&kohenv1alpha1.ConfigSyncList{},
+		&appsv1.DeploymentList{},
+		&appsv1.StatefulSetList{},
+		&corev1.ConfigMapList{},
+		&corev1.SecretList{},
+	}
+	for _, v := range []string{"v1", "v1beta1"} {
+		l := &unstructured.UnstructuredList{}
+		l.SetGroupVersionKind(schema.GroupVersionKind{Group: "external-secrets.io", Version: v, Kind: "ExternalSecretList"})
+		lists = append(lists, l)
+	}
+	for _, l := range lists {
+		if err := env.Client.List(ctx, l, client.InNamespace("default")); err != nil {
+			if meta.IsNoMatchError(err) || apierrors.IsNotFound(err) {
+				continue // optional CRD not installed in this environment
+			}
+			t.Fatalf("resetting envtest: listing %T: %v", l, err)
 		}
-	})
-	return &Env{Cfg: cfg, Client: cl}
+		items, err := meta.ExtractList(l)
+		if err != nil {
+			t.Fatalf("resetting envtest: %v", err)
+		}
+		for _, it := range items {
+			o := it.(client.Object)
+			if len(o.GetFinalizers()) > 0 {
+				patch := client.RawPatch(types.MergePatchType, []byte(`{"metadata":{"finalizers":null}}`))
+				if err := env.Client.Patch(ctx, o, patch); client.IgnoreNotFound(err) != nil {
+					t.Fatalf("resetting envtest: clearing finalizers: %v", err)
+				}
+			}
+			if err := env.Client.Delete(ctx, o); client.IgnoreNotFound(err) != nil {
+				t.Fatalf("resetting envtest: deleting %s: %v", o.GetName(), err)
+			}
+		}
+	}
 }
 
 // repoRoot walks up from the working directory to the module root (the directory

@@ -310,7 +310,7 @@ func (w *Wirer) base(gvk schema.GroupVersionKind, ns, name string) *unstructured
 func (w *Wirer) apply(ctx context.Context, obj *unstructured.Unstructured, what string) error {
 	// No ForceOwnership: Kohen never steals fields owned by another manager
 	// (R-WIRE.4); genuine conflicts surface as ApplyConflict.
-	err := w.client.Patch(ctx, obj, client.Apply, client.FieldOwner(w.fieldManager))
+	err := w.client.Apply(ctx, client.ApplyConfigurationFromUnstructured(obj), client.FieldOwner(w.fieldManager))
 	switch {
 	case err == nil:
 		return nil

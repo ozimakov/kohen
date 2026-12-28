@@ -97,7 +97,7 @@ func main() {
 	if err := (&controller.ConfigSyncReconciler{
 		Client:   mgr.GetClient(),
 		Scheme:   mgr.GetScheme(),
-		Recorder: mgr.GetEventRecorderFor("configsync-controller"),
+		Recorder: mgr.GetEventRecorderFor("configsync-controller"), //nolint:staticcheck // the events.k8s.io recorder needs extra RBAC
 		Redactor: redactor,
 		Config:   opCfg,
 	}).SetupWithManager(mgr); err != nil {
