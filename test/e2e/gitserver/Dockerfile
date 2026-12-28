@@ -6,7 +6,7 @@ RUN go mod download
 COPY . .
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -o /out/gitserver ./test/e2e/gitserver
 
-FROM alpine:3.20
+FROM alpine:3.25
 # git-http-backend lives in the git-daemon subpackage on Alpine (not the base
 # git package); without it the server log.Fatalf's at startup.
 RUN apk add --no-cache git git-daemon
